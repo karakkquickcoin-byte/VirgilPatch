@@ -56,3 +56,18 @@ Updater 1.5.11: every launch checks file and folder capitalization against all i
 1.5.14 folder check: nearby-folder discovery skips junctions and inaccessible folders. The selected installation still requires the normal folder checks.
 
 1.5.13 weekly code on Update: patch files are no longer re-encrypted. Update asks for the current weekly code (Pass number shown) before downloading, and remembers it until the next Pass. The recovery code also works. Unchanged files are never downloaded again.
+
+Epsilon backup and repair
+
+Open Guides & Links > Backup. Close Epsilon and WoW first. For Create backup,
+select the main Epsilon folder containing Epsilon.exe, then choose where to
+keep the spare. A separate physical drive protects against drive failure.
+Review the copy size and free space, answer both prompts and type CONFIRM.
+Only completed, verified backups can be selected for repair.
+
+For Repair from backup, select the dated backup folder and either the damaged
+installation or an empty folder for a full restore. Review the changes and
+type CONFIRM. Repair uses the files in that snapshot without downloading game
+data. Files with different timestamps are left alone by default. Only include
+them when you intend to restore the backup versions. Replaced originals are
+kept in an Epsilon Repair folder beside the installation.
