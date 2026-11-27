@@ -10,9 +10,10 @@ namespace VirgilPatch
 {
     sealed class EpsilonBackupWindow : Form
     {
-        readonly Button backup = new LauncherButton { Text = "Create backup", Width = 135, Height = 34 };
-        readonly Button repair = new LauncherButton { Text = "Repair from backup", Width = 155, Height = 34 };
-        readonly Button close = new LauncherButton { Text = "Close", Width = 105, Height = 34 };
+        readonly Button backup = new LauncherButton { Text = "Create backup", Width = 130, Height = 34 };
+        readonly Button repair = new LauncherButton { Text = "Repair from backup", Width = 150, Height = 34 };
+        readonly Button verify = new LauncherButton { Text = "Verify Backup", Width = 120, Height = 34 };
+        readonly Button close = new LauncherButton { Text = "Close", Width = 95, Height = 34 };
         readonly Label status = new Label { Dock = DockStyle.Fill, AutoEllipsis = true, UseMnemonic = false };
         readonly ProgressBar bar = new ProgressBar { Dock = DockStyle.Fill };
         CancellationTokenSource work;
@@ -44,13 +45,14 @@ namespace VirgilPatch
             layout.Controls.Add(status, 0, 1);
             layout.Controls.Add(bar, 0, 2);
             var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(0, 4, 0, 0) };
-            actions.Controls.AddRange(new Control[] { backup, repair, close });
+            actions.Controls.AddRange(new Control[] { backup, repair, verify, close });
             layout.Controls.Add(actions, 0, 3);
             Controls.Add(layout);
             status.Text = "Choose Create backup or Repair from backup.";
 
-            backup.Click += async delegate { await Run(false); };
-            repair.Click += async delegate { await Run(true); };
+            backup.Click += async delegate { await Run(Backup, "Preparing backup…", true); };
+            repair.Click += async delegate { await Run(Repair, "Preparing repair…", true); };
+            verify.Click += async delegate { await Run(VerifyBackup, "Reading backup records…", false); };
             close.Click += delegate { if (work == null) Close(); else work.Cancel(); };
             FormClosing += delegate(object sender, FormClosingEventArgs e) {
                 if (work != null) { e.Cancel = true; work.Cancel(); }
@@ -120,20 +122,20 @@ namespace VirgilPatch
             };
         }
 
-        async Task Run(bool restoring)
+        async Task Run(Func<CancellationToken, Task<string>> action, string preparing, bool needsClosedGame)
         {
             if (work != null) return;
             using (var operation = new CancellationTokenSource())
             {
                 work = operation;
-                backup.Enabled = repair.Enabled = false;
+                backup.Enabled = repair.Enabled = verify.Enabled = false;
                 close.Text = "Cancel";
                 bar.Style = ProgressBarStyle.Marquee;
-                status.Text = restoring ? "Preparing repair…" : "Preparing backup…";
+                status.Text = preparing;
                 try
                 {
-                    await Task.Run(() => EpsilonBackup.CheckGameClosed(), work.Token);
-                    status.Text = restoring ? await Repair(work.Token) : await Backup(work.Token);
+                    if (needsClosedGame) await Task.Run(() => EpsilonBackup.CheckGameClosed(), work.Token);
+                    status.Text = await action(work.Token);
                 }
                 catch (OperationCanceledException) { status.Text = "Cancelled."; }
                 catch (Exception ex)
@@ -145,7 +147,7 @@ namespace VirgilPatch
                 {
                     bar.Style = ProgressBarStyle.Continuous;
                     bar.Value = 0;
-                    backup.Enabled = repair.Enabled = true;
+                    backup.Enabled = repair.Enabled = verify.Enabled = true;
                     close.Text = "Close";
                     work = null;
                 }
@@ -178,6 +180,53 @@ namespace VirgilPatch
             MessageBox.Show(this, "Verified backup saved at\r\n\r\n" + completed, Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
             return "Backup complete.";
         }
+
+        async Task<string> VerifyBackup(CancellationToken cancel)
+        {
+            string folder = ChooseFolder("Select the dated Epsilon Backup folder you want to verify.");
+            if (folder == null) return "Verification cancelled.";
+            var snapshot = await Task.Run(() => EpsilonBackup.ReadBackup(folder, cancel), cancel);
+            var progress = Progress("Reading and verifying the spare copy", snapshot.Bytes);
+            var result = await Task.Run(() => EpsilonBackup.Verify(snapshot, cancel, progress), cancel);
+            string summary = result.CheckedFiles.ToString("N0") + " files and " +
+                result.CheckedDirectories.ToString("N0") + " folders checked.";
+            if (result.Problems == 0)
+            {
+                MessageBox.Show(this, "Backup verified.\r\n\r\n" + summary + "\r\nAll files match the recorded SHA-256 checksums.",
+                    Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return "Backup verified.";
+            }
+
+            ShowVerificationProblems(result, summary);
+            return "Backup verification found " + result.Problems.ToString("N0") + " problems.";
+        }
+
+        void ShowVerificationProblems(EpsilonBackupVerification result, string summary)
+        {
+            using (var dialog = new Form {
+                Text = "Backup verification found problems", StartPosition = FormStartPosition.CenterParent,
+                ShowInTaskbar = false, MinimizeBox = false, MaximizeBox = false,
+                AutoScaleMode = AutoScaleMode.Font, Font = Font, MinimumSize = new Size(520, 270),
+                ClientSize = new Size(635, 380)
+            })
+            {
+                var label = new Label { Dock = DockStyle.Top, Height = 56, Padding = new Padding(10),
+                    Text = summary + " " + result.Problems.ToString("N0") + " problems found." +
+                        "\r\nKeep a fresh backup of a working installation before relying on this copy." };
+                var details = new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true,
+                    ScrollBars = ScrollBars.Both, WordWrap = false, AccessibleName = "Backup verification problems",
+                    Text = string.Join("\r\n", result.Details) + (result.Details.Count < result.Problems ?
+                        "\r\n\r\nShowing the first " + result.Details.Count + " problems." : "") };
+                var bottom = new FlowLayoutPanel { Dock = DockStyle.Bottom, FlowDirection = FlowDirection.RightToLeft,
+                    Height = 46, Padding = new Padding(8) };
+                var done = new Button { Text = "Close", DialogResult = DialogResult.OK };
+                bottom.Controls.Add(done);
+                dialog.Controls.AddRange(new Control[] { details, bottom, label });
+                dialog.AcceptButton = dialog.CancelButton = done;
+                dialog.ShowDialog(this);
+            }
+        }
+
 
         async Task<string> Repair(CancellationToken cancel)
         {

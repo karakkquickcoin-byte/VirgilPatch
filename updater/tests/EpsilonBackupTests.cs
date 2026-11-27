@@ -79,6 +79,34 @@ static class EpsilonBackupTests
             Rejected<IOException>(() => EpsilonBackup.Installation(saved.Root, true), "A completed backup could be selected as an installation.");
             Check(EpsilonBackup.ScanRepair(backup, live, NoCancel, null).Files.Count == 0, "Fresh backup did not match installation.");
 
+            var unmodified = EpsilonBackup.Verify(saved, NoCancel, null);
+            Check(unmodified.Problems == 0 && unmodified.CheckedFiles == 5 &&
+                unmodified.CheckedDirectories == saved.Directories.Count, "A healthy backup did not verify.");
+            string verifyWrongHash = Path.Combine(saved.Root, @"Data\broken.bin");
+            string verifyWrongSize = Path.Combine(saved.Root, @"Data\missing.bin");
+            string verifyMissing = Path.Combine(saved.Root, @"_retail_\newer.bin");
+            string verifyMissingFolder = Path.Combine(saved.Root, @"_retail_\empty");
+            File.WriteAllText(verifyWrongHash, "badcopy");
+            File.WriteAllText(verifyWrongSize, "wrong size");
+            File.Delete(verifyMissing);
+            Directory.Delete(verifyMissingFolder);
+            var damaged = EpsilonBackup.Verify(saved, NoCancel, null);
+            Check(damaged.Problems == 4 && damaged.Details.Any(item => item.Contains("SHA-256")) &&
+                damaged.Details.Any(item => item.Contains("size differs")) &&
+                damaged.Details.Any(item => item.StartsWith("_retail_/newer.bin")) &&
+                damaged.Details.Any(item => item.StartsWith("_retail_/empty")), "Verification missed a broken file or folder.");
+            Check(File.ReadAllText(verifyWrongHash) == "badcopy" && !File.Exists(verifyMissing) &&
+                File.ReadAllText(newer) == "old", "Verification changed the spare or the live installation.");
+            using (var stop = new CancellationTokenSource())
+                Rejected<OperationCanceledException>(() => EpsilonBackup.Verify(saved, stop.Token, _ => stop.Cancel()),
+                    "Backup verification ignored cancellation.");
+            Put(saved.Root, @"Data\broken.bin", "working");
+            Put(saved.Root, @"Data\missing.bin", "missing");
+            Put(saved.Root, @"_retail_\newer.bin", "old");
+            Directory.CreateDirectory(verifyMissingFolder);
+            Check(EpsilonBackup.Verify(saved, NoCancel, null).Problems == 0, "The corrected spare did not verify.");
+
+
             File.Delete(missing);
             Put(live, @"Data\broken.bin", "damaged");
             Put(live, @"_retail_\newer.bin", "user's newer file", SnapshotTime.AddDays(1));
@@ -128,6 +156,8 @@ static class EpsilonBackupTests
                     "Backup is missing from Guides & Links.");
                 Check(window.Controls[0].Controls.OfType<FlowLayoutPanel>().Single().Controls.OfType<Button>()
                     .Any(button => button.Text == "Repair from backup"), "Repair is missing from Backup.");
+                Check(window.Controls[0].Controls.OfType<FlowLayoutPanel>().Single().Controls.OfType<Button>()
+                    .Any(button => button.Text == "Verify Backup"), "Verify Backup is missing from the Backup window.");
                 Check(EpsilonBackupWindow.IsConfirmation("CONFIRM") && !EpsilonBackupWindow.IsConfirmation("confirm") &&
                     !EpsilonBackupWindow.IsConfirmation("CONFIRM ") && !EpsilonBackupWindow.IsConfirmation(""), "Confirmation is not exact and case sensitive.");
             }

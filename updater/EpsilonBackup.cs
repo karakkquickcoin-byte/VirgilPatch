@@ -40,6 +40,19 @@ namespace VirgilPatch
         public readonly List<string> MissingDirectories = new List<string>();
     }
 
+    sealed class EpsilonBackupVerification
+    {
+        public int CheckedFiles, CheckedDirectories, Problems;
+        public readonly List<string> Details = new List<string>();
+
+        public void AddProblem(string name, string reason)
+        {
+            Problems++;
+            if (Details.Count < 100) Details.Add(name + " — " + reason);
+        }
+    }
+
+
     static class EpsilonBackup
     {
         const string Manifest = "VirgilEpsilonBackup.bin";
@@ -390,6 +403,56 @@ namespace VirgilPatch
             }
             return snapshot;
         }
+
+        public static EpsilonBackupVerification Verify(EpsilonSnapshot snapshot, CancellationToken cancel, Action<long> progress)
+        {
+            var result = new EpsilonBackupVerification();
+            var buffer = new byte[BufferSize];
+            long bytes = 0;
+            foreach (string name in snapshot.Directories)
+            {
+                cancel.ThrowIfCancellationRequested();
+                result.CheckedDirectories++;
+                try
+                {
+                    if (!Directory.Exists(Child(snapshot.Root, name)))
+                        result.AddProblem(name, "Folder is missing or inaccessible.");
+                }
+                catch (IOException ex)
+                {
+                    result.AddProblem(name, ex.Message);
+                }
+                catch (UnauthorizedAccessException ex) { result.AddProblem(name, ex.Message); }
+                catch (InvalidDataException ex) { result.AddProblem(name, ex.Message); }
+            }
+            foreach (var file in snapshot.Files)
+            {
+                cancel.ThrowIfCancellationRequested();
+                result.CheckedFiles++;
+                try
+                {
+                    string path = Child(snapshot.Root, file.Name);
+                    var before = Inspect(file.Name, path);
+                    if (before.Length != file.Length)
+                        result.AddProblem(file.Name, "File size differs from the backup record.");
+                    else if (HashFile(path, buffer, cancel) != file.Hash)
+                        result.AddProblem(file.Name, "SHA-256 checksum differs from the backup record.");
+                    else if (!SameMetadata(before, Inspect(file.Name, path)))
+                        result.AddProblem(file.Name, "File changed during verification.");
+                }
+                catch (IOException ex)
+                {
+                    result.AddProblem(file.Name, ex.Message);
+                }
+                catch (UnauthorizedAccessException ex) { result.AddProblem(file.Name, ex.Message); }
+                catch (InvalidDataException ex) { result.AddProblem(file.Name, ex.Message); }
+                bytes += file.Length;
+                if (progress != null) progress(bytes);
+            }
+            cancel.ThrowIfCancellationRequested();
+            return result;
+        }
+
 
         public static EpsilonRepairPlan ScanRepair(string backupFolder, string target, CancellationToken cancel, Action<long> progress)
         {

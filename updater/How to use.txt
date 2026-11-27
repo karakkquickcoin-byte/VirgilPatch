@@ -71,3 +71,7 @@ type CONFIRM. Repair uses the files in that snapshot without downloading game
 data. Files with different timestamps are left alone by default. Only include
 them when you intend to restore the backup versions. Replaced originals are
 kept in an Epsilon Repair folder beside the installation.
+
+Open Verify Backup to read a spare's files and compare them with its recorded
+SHA-256 checksums. It reports missing, unreadable, or changed files without
+modifying the backup or your Epsilon installation. Epsilon can stay open.
