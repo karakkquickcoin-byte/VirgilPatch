@@ -240,7 +240,15 @@ namespace VirgilPatch
             Plaque.SetBounds(S(32), S(612), S(230), S(60));
             Plaque.TabIndex = Cards.Length;
             Controls.Add(Plaque);
-            var done = new LauncherButton { Text = "Close", Font = new Font("Segoe UI", 10f), TabIndex = Cards.Length + 1 };
+            var backup = new LauncherButton { Text = "Backup", Font = new Font("Segoe UI", 10f), TabIndex = Cards.Length + 1 };
+            backup.SetBounds(S(267), S(622), S(112), S(40));
+            backup.Click += delegate {
+                var main = Owner as MainForm;
+                if (main != null && !main.CanOpenEpsilonBackup()) return;
+                using (var window = new EpsilonBackupWindow()) window.ShowDialog(this);
+            };
+            Controls.Add(backup);
+            var done = new LauncherButton { Text = "Close", Font = new Font("Segoe UI", 10f), TabIndex = Cards.Length + 2 };
             done.SetBounds(S(388), S(622), S(140), S(40));
             done.Click += delegate { Close(); };
             Controls.Add(done);

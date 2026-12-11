@@ -372,6 +372,14 @@ namespace VirgilPatch
         readonly Button linksBtn = new LauncherButton();
         LinksWindow links;
 
+        internal bool CanOpenEpsilonBackup()
+        {
+            if (cts == null) return true;
+            MessageBox.Show(this, "Wait for the current updater operation to finish before opening Backup.",
+                "Epsilon Backup", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return false;
+        }
+
         void ShowLinks()
         {
             if (links != null && !links.IsDisposed) { links.Activate(); return; }
