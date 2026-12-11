@@ -74,3 +74,7 @@ Supersedes the two-file 1.5.10 repair. On launch, a cancellable background pass 
 
 
 1.5.12 weekly encrypted patches: Update asks for the current weekly code, with a small Pass number. The same box accepts the maintainer recovery code. Passwords are never embedded in the app. Signed program upgrades remain password independent. Publisher setup and local record instructions: publisher/WEEKLY_PASSWORDS.md. Compile LockedSource.cs in all test/release builds.
+
+## 1.5.15 Manual Install and Epsilon backup
+
+The main page adds MANUAL INSTALL > "Download entire patch": after the normal weekly-code gate it downloads every file of the chosen patches from the pinned commit, verifies each against its manifest Git blob SHA-1 (3 attempts), and writes one ZIP to the player's Downloads known folder (another location is asked for only when that drive lacks space). ZIP folders use the canonical Patches folder names, so Update afterwards fetches nothing. Cancel/failure removes the .partial ZIP and work folder; the game folder is never written. 1.5.15 also ships the held Guides & Links > Backup / Repair / Verify Backup feature. Tests: ManualInstallTests and EpsilonBackupTests.

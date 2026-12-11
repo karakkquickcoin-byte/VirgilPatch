@@ -365,6 +365,7 @@ namespace VirgilPatch
             Controls.AddRange(new Control[] { transferText, cancelWork, changesButton, copyDiagnostics });
             var gear = new LauncherButton {Text="\u2699",AccessibleName="Open updater changelog",Font=new Font("Segoe UI Symbol",12f)};
             gear.SetBounds(8,628,32,22);gear.Click+=delegate{PatchDialogs.Changelog(this);};Controls.Add(gear);
+            BuildManualInstall(normal, small, gold, muted);
             CaptureLayout();
         }
 
@@ -397,6 +398,266 @@ namespace VirgilPatch
             if (IsDisposed || Disposing || !IsHandleCreated) return;
             try { BeginInvoke(new Action(delegate { if (!IsDisposed && !Disposing) action(); })); }
             catch (InvalidOperationException) { if (!IsDisposed && !Disposing) throw; }
+        }
+    }
+}
+
+namespace VirgilPatch
+{
+    using System.Diagnostics;
+    using System.IO;
+    using System.IO.Compression;
+    using System.Linq;
+    using System.Threading;
+    using System.Threading.Tasks;
+
+    // MANUAL INSTALL (1.5.15): for players whose in-place Update keeps failing. Downloads every file of the chosen
+    // patches (each verified against its manifest Git blob SHA-1, exactly like Update), and saves them as one ZIP
+    // whose top-level folders are the Patches\<folder> names Update uses. Nothing in the game folder is touched.
+    partial class MainForm
+    {
+        readonly Button manualBtn = new LauncherButton { Text = "Download entire patch", AccessibleName = "Download entire patch as a ZIP for manual install" };
+
+        void BuildManualInstall(Font normal, Font small, Color gold, Color muted)
+        {
+            Caption("MANUAL INSTALL", 752, 238, 200, 20, small, gold);
+            manualBtn.Font = normal;
+            manualBtn.SetBounds(752, 260, 200, 40);
+            manualBtn.TabIndex = 8;
+            manualBtn.Click += delegate { RunManualDownload(); };
+            Controls.Add(manualBtn);
+            Caption("Update not working? Save the whole patch as a ZIP and unpack it into Patches yourself.", 752, 304, 200, 58, small, muted);
+        }
+
+        void RunManualDownload()
+        {
+            if (isBusy) return;
+            var mine = cts = new CancellationTokenSource();
+            Busy(true);
+            status.Text = "Loading the patch list for a manual download. Your game files are not touched.";
+            Phase("Loading patch list");
+            var updater = MakeUpdater();
+            Task.Factory.StartNew(() => updater.Catalog()).ContinueWith(t => Post(delegate {
+                if (t.IsFaulted || t.IsCanceled || mine.IsCancellationRequested)
+                {
+                    if (t.IsFaulted) Say("Error: " + t.Exception.GetBaseException().Message);
+                    status.Text = "Could not load the patch list, or it was cancelled. Open Details or try again.";
+                    Busy(false); EndWork(mine); return;
+                }
+                var catalog = t.Result;
+                string[] names = catalog.Patches.Count == 0 ? null : ManualInstall.Choose(this, catalog);
+                string zip = names == null || names.Length == 0 ? null : ManualInstall.AskZip(this, catalog, names);
+                if (zip == null)
+                {
+                    Busy(false); EndWork(mine);
+                    status.Text = catalog.Patches.Count == 0 ? "No patch folders are currently published." : "Manual download cancelled. Nothing was saved.";
+                    return;
+                }
+                Phase("Downloading entire patch");
+                updateBtn.Text = "Downloading...";
+                status.Text = "Downloading the full patch ZIP. Please keep the launcher open.";
+                var token = mine.Token;
+                Task.Factory.StartNew(() => ManualInstall.Build(patchSource, catalog, names, zip, Say, Prog, token), token).ContinueWith(b => Post(delegate {
+                    if (b.IsFaulted) { Say("Error: " + b.Exception.GetBaseException().Message); status.Text = "Manual download failed. Open Details, then try again."; bar.Value = 0; }
+                    else if (b.IsCanceled || token.IsCancellationRequested) { Say("Manual download cancelled."); status.Text = "Manual download cancelled. The unfinished ZIP was removed."; bar.Value = 0; }
+                    else
+                    {
+                        Phase("Complete"); bar.Value = 1000;
+                        transferText.Text = "Complete 100% | ZIP ready | ETA done";
+                        status.Text = "Saved: " + zip;
+                        try { Process.Start("explorer.exe", "/select,\"" + zip + "\""); } catch (Exception) { }
+                        MessageBox.Show(this, "The full patch ZIP is ready:\r\n" + zip + "\r\n\r\n" + ManualInstall.Instructions, Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    }
+                    EndWork(mine); Busy(false);
+                }));
+            }));
+        }
+    }
+
+    static class ManualInstall
+    {
+        internal const string Instructions =
+            "How to install:\r\n" +
+            "1. Close World of Warcraft.\r\n" +
+            "2. Open your Epsilon _retail_\\Patches folder.\r\n" +
+            "3. Move any older copy of these patch folders out of Patches (for example to your Desktop).\r\n" +
+            "4. Extract this ZIP into Patches, so each patch folder sits directly inside Patches.\r\n" +
+            "5. Start the game. Later, Update will check these folders and fetch only what changes.";
+
+        internal static string FolderName(Plan catalog, string key)
+        {
+            string folder;
+            return catalog.InstallFolders.TryGetValue(key, out folder) && !string.IsNullOrEmpty(folder) ? folder : key;
+        }
+
+        static long Bytes(Plan catalog, string key)
+        {
+            return catalog.Files.Values.Where(f => string.Equals(f.Patch, key, StringComparison.OrdinalIgnoreCase)).Sum(f => f.Size);
+        }
+
+        internal static string[] Choose(IWin32Window owner, Plan catalog)
+        {
+            using (var form = PatchDialogs.Window("Download entire patch", 400))
+            {
+                var intro = new Label { Text = "Choose the patches to save as one ZIP. Every file is downloaded and checked, then you unpack the ZIP into your Patches folder yourself.",
+                                        Location = new Point(24, 16), Size = new Size(682, 44), UseMnemonic = false };
+                var list = new CheckedListBox { CheckOnClick = true, Location = new Point(24, 66), Size = new Size(682, 230),
+                                                BackColor = Color.FromArgb(31, 29, 25), ForeColor = Color.FromArgb(230, 217, 190), BorderStyle = BorderStyle.FixedSingle };
+                var total = new Label { Location = new Point(24, 306), Size = new Size(682, 24), UseMnemonic = false };
+                foreach (var key in catalog.Patches)
+                {
+                    string version; catalog.Versions.TryGetValue(key, out version);
+                    list.Items.Add(new Item { Key = key, Bytes = Bytes(catalog, key),
+                        Label = FolderName(catalog, key) + (string.IsNullOrEmpty(version) ? "" : "   online " + version) }, true);
+                }
+                Action refresh = delegate {
+                    long sum = list.CheckedItems.Cast<Item>().Sum(i => i.Bytes);
+                    total.Text = "Selected: " + list.CheckedItems.Count + " patch folder(s), " + PatchDialogs.Size(sum) + " to download.";
+                };
+                list.ItemCheck += delegate { form.BeginInvoke(refresh); };
+                refresh();
+                var ok = new Button { Text = "Download to Downloads", DialogResult = DialogResult.OK, Location = new Point(400, 344), Size = new Size(200, 34) };
+                var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, Location = new Point(610, 344), Size = new Size(96, 34) };
+                form.Controls.AddRange(new Control[] { intro, list, total, ok, cancel });
+                form.AcceptButton = ok; form.CancelButton = cancel;
+                if (form.ShowDialog(owner) != DialogResult.OK) return null;
+                return list.CheckedItems.Cast<Item>().Select(i => i.Key).ToArray();
+            }
+        }
+
+        sealed class Item { public string Key, Label; public long Bytes; public override string ToString() { return Label + "   (" + PatchDialogs.Size(Bytes) + ")"; } }
+
+        internal static string AskZip(IWin32Window owner, Plan catalog, string[] names)
+        {
+            long need = names.Sum(n => Bytes(catalog, n));
+            long biggestFile = catalog.Files.Values.Where(f => names.Contains(f.Patch, StringComparer.OrdinalIgnoreCase)).Select(f => f.Size).DefaultIfEmpty(0).Max();
+            string downloads = DownloadsFolder();
+            // Default: straight into the player's Downloads folder, no dialog. Ask only if Downloads is missing or too full.
+            if (Directory.Exists(downloads))
+            {
+                long space;
+                try { space = new DriveInfo(Path.GetPathRoot(downloads)).AvailableFreeSpace; } catch (Exception) { space = long.MaxValue; }
+                if (space >= need + biggestFile + 64L * 1024 * 1024)
+                {
+                    string stem = "Chronicles-Patches-" + DateTime.Now.ToString("yyyy-MM-dd");
+                    string candidate = Path.Combine(downloads, stem + ".zip");
+                    for (int n = 2; File.Exists(candidate) || File.Exists(candidate + ".partial"); n++) candidate = Path.Combine(downloads, stem + " (" + n + ").zip");
+                    return candidate;
+                }
+                MessageBox.Show(owner, "Your Downloads folder's drive does not have enough free space (about " + PatchDialogs.Size(need + biggestFile) +
+                                " needed).\r\n\r\nChoose another place to save the ZIP.", "Download entire patch", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+            using (var d = new SaveFileDialog { Title = "Save the entire patch as a ZIP", Filter = "ZIP archive (*.zip)|*.zip", DefaultExt = "zip",
+                                                AddExtension = true, OverwritePrompt = true,
+                                                FileName = "Chronicles-Patches-" + DateTime.Now.ToString("yyyy-MM-dd") + ".zip" })
+            {
+                if (Directory.Exists(downloads)) d.InitialDirectory = downloads;
+                while (true)
+                {
+                    if (d.ShowDialog(owner) != DialogResult.OK) return null;
+                    string path = Path.GetFullPath(d.FileName);
+                    long biggest = catalog.Files.Values.Where(f => names.Contains(f.Patch, StringComparer.OrdinalIgnoreCase)).Select(f => f.Size).DefaultIfEmpty(0).Max();
+                    long free;
+                    try { free = new DriveInfo(Path.GetPathRoot(path)).AvailableFreeSpace; } catch (Exception) { free = long.MaxValue; }
+                    if (free >= need + biggest + 64L * 1024 * 1024) return path;
+                    MessageBox.Show(owner, "That drive does not have enough free space.\r\n\r\nNeeded: about " + PatchDialogs.Size(need + biggest) +
+                                    "\r\nFree: " + PatchDialogs.Size(free) + "\r\n\r\nChoose a folder on another drive.", "Download entire patch",
+                                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                }
+            }
+        }
+
+        [System.Runtime.InteropServices.DllImport("shell32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+        static extern int SHGetKnownFolderPath([System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.LPStruct)] Guid id, uint flags, IntPtr token, out IntPtr path);
+
+        // The real Downloads folder, even when the player moved it to another drive.
+        internal static string DownloadsFolder()
+        {
+            try
+            {
+                IntPtr p;
+                if (SHGetKnownFolderPath(new Guid("374DE290-123F-4565-9164-39C4925E467B"), 0, IntPtr.Zero, out p) == 0)
+                    try { var s = System.Runtime.InteropServices.Marshal.PtrToStringUni(p); if (!string.IsNullOrEmpty(s)) return s; }
+                    finally { System.Runtime.InteropServices.Marshal.FreeCoTaskMem(p); }
+            }
+            catch (Exception) { }
+            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
+        }
+
+        internal static void Build(ISource source, Plan catalog, string[] names, string zipPath, Action<string> log, Action<long, long> progress, CancellationToken cancel)
+        {
+            var chosen = new HashSet<string>(names, StringComparer.OrdinalIgnoreCase);
+            var files = catalog.Files.Values.Where(f => chosen.Contains(f.Patch))
+                               .OrderBy(f => FolderName(catalog, f.Patch), StringComparer.OrdinalIgnoreCase)
+                               .ThenBy(f => f.Name == "patch.json" ? 1 : 0).ThenBy(f => f.Name, StringComparer.Ordinal).ToList();
+            long total = files.Sum(f => f.Size), done = 0;
+            string dir = Path.GetDirectoryName(zipPath);
+            string partial = zipPath + ".partial";
+            string work = Path.Combine(dir, ".virgil-manual-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(work);
+            log("Manual download: " + files.Count + " files, " + PatchDialogs.Size(total) + " from commit " + catalog.Commit + ".");
+            try
+            {
+                if (File.Exists(partial)) File.Delete(partial);
+                using (var stream = new FileStream(partial, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 1 << 20))
+                using (var zip = new ZipArchive(stream, ZipArchiveMode.Create))
+                {
+                    int index = 0;
+                    foreach (var f in files)
+                    {
+                        cancel.ThrowIfCancellationRequested();
+                        index++;
+                        string temp = Path.Combine(work, "file.tmp");
+                        for (int attempt = 1; ; attempt++)
+                        {
+                            cancel.ThrowIfCancellationRequested();
+                            if (File.Exists(temp)) File.Delete(temp);
+                            long fileDone = 0, start = done;
+                            try
+                            {
+                                source.Download(catalog.Commit, f.RepoPath, temp, f.Size, n => {
+                                    cancel.ThrowIfCancellationRequested();
+                                    fileDone += n; progress(start + Math.Min(fileDone, f.Size), total);
+                                });
+                                if (new FileInfo(temp).Length != f.Size || Updater.BlobSha(temp, cancel) != f.Sha)
+                                    throw new InvalidDataException("Checksum mismatch for " + f.Key + ".");
+                                break;
+                            }
+                            catch (OperationCanceledException) { throw; }
+                            catch (Exception ex)
+                            {
+                                if (attempt >= 3) throw new InvalidDataException("Could not download " + f.Key + " after 3 tries: " + ex.Message, ex);
+                                log("Retrying " + f.Key + " (" + ex.Message + ")");
+                                Thread.Sleep(1500 * attempt);
+                            }
+                        }
+                        var entry = zip.CreateEntry(FolderName(catalog, f.Patch) + "/" + f.Name, CompressionLevel.NoCompression);
+                        using (var input = new FileStream(temp, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20))
+                        using (var output = entry.Open())
+                            input.CopyTo(output, 1 << 20);
+                        File.Delete(temp);
+                        done += f.Size;
+                        progress(done, total);
+                        if (index % 500 == 0) log("  " + index + " / " + files.Count + " files saved");
+                    }
+                    var readme = zip.CreateEntry("HOW TO INSTALL.txt", CompressionLevel.Optimal);
+                    using (var w = new StreamWriter(readme.Open()))
+                        w.Write("Chronicles of Lordaeron - full patch download\r\nSaved " + DateTime.Now.ToString("yyyy-MM-dd HH:mm") +
+                                " from commit " + catalog.Commit + "\r\n\r\n" + Instructions + "\r\n");
+                }
+                if (File.Exists(zipPath)) File.Delete(zipPath);   // the player confirmed replacing it in the save dialog
+                File.Move(partial, zipPath);
+                log("Manual download complete: " + zipPath);
+            }
+            catch
+            {
+                try { if (File.Exists(partial)) File.Delete(partial); } catch (Exception) { }
+                throw;
+            }
+            finally
+            {
+                try { Directory.Delete(work, true); } catch (Exception) { }
+            }
         }
     }
 }
