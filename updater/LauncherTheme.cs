@@ -347,6 +347,9 @@ namespace VirgilPatch
             linksBtn.SetBounds(752, 142, 200, 40);
             linksBtn.TabIndex = 7;
             linksBtn.Click += delegate { ShowLinks(); };
+            patchManagerBtn.SetBounds(752, 446, 200, 40);
+            patchManagerBtn.Click += delegate { OpenPatchManager(); };
+            Controls.Add(patchManagerBtn);
             Controls.Add(phasePlaque);
             Controls.Add(linksBtn);
             AcceptButton = updateBtn;
@@ -371,6 +374,19 @@ namespace VirgilPatch
 
         readonly PhasePlaque phasePlaque = new PhasePlaque();
         readonly Button linksBtn = new LauncherButton();
+        readonly Button patchManagerBtn = new LauncherButton { Text = "Patch Manager", AccessibleName = "Patch Manager: choose which patches Epsilon loads" };
+
+        void OpenPatchManager()
+        {
+            if (cts != null)
+            {
+                MessageBox.Show(this, "Wait for the current updater operation to finish before opening Patch Manager.",
+                    "Patch Manager", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            PatchManagerWindow.Open(this, state.patches_dir);
+            status.Text = "Patch Manager closed. Parked patches are skipped by Update until you turn them back on.";
+        }
         LinksWindow links;
 
         internal bool CanOpenEpsilonBackup()

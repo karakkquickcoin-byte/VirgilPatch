@@ -56,6 +56,7 @@ namespace VirgilPatch
                 list.Columns.Add("Patch", 280); list.Columns.Add("Installed", 95); list.Columns.Add("Available", 95);
                 list.Columns.Add("Size", 90); list.Columns.Add("Status", 115);
                 bool saved = string.Equals(state.selection_root, state.patches_dir, StringComparison.OrdinalIgnoreCase);
+                var parkedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 foreach (var name in catalog.Patches)
                 {
                     bool existing = false;
@@ -79,10 +80,16 @@ namespace VirgilPatch
                         }
                     } catch (Exception) { installed = "unknown"; }
                     long bytes = catalog.Files.Values.Where(f => f.Patch == name && f.Name != "patch.json").Sum(f => f.Size);
-                    var row = new ListViewItem(new[] { display, installed, available, Size(bytes), existing ? "on this PC" : "not installed" }) { Tag = name };
-                    row.Checked = saved ? state.selected_patches.Contains(name, StringComparer.OrdinalIgnoreCase) : existing;
+                    bool parked = !existing && PatchParking.IsParked(state.patches_dir, name);
+                    if (parked) parkedNames.Add(name);
+                    var row = new ListViewItem(new[] { display, installed, available, Size(bytes), parked ? "parked (OFF)" : existing ? "on this PC" : "not installed" }) { Tag = name };
+                    row.Checked = !parked && (saved ? state.selected_patches.Contains(name, StringComparer.OrdinalIgnoreCase) : existing);
+                    if (parked) row.ToolTipText = "Parked in PatchesOFF by Patch Manager. Turn it on in Patch Manager to update it.";
                     list.Items.Add(row);
                 }
+                // A parked patch is complete in PatchesOFF; updating it here would download it all again into Patches.
+                list.ShowItemToolTips = true;
+                list.ItemCheck += (s, e) => { if (parkedNames.Contains(list.Items[e.Index].Tag as string)) e.NewValue = CheckState.Unchecked; };
                 var verify = new CheckBox { Text = "Deep repair: re-verify unchanged files too (extra local disk reading)", AutoSize = true, Location = new Point(24, 320), ForeColor = Foreground };
                 var clear = new LauncherButton { Text = "Clear all", Location = new Point(24, 363), Size = new Size(110, 34) };
                 var all = new LauncherButton { Text = "Select all", Location = new Point(144, 363), Size = new Size(110, 34) };
@@ -215,6 +222,9 @@ namespace VirgilPatch
 
         void CheckChosen(Updater updater, Plan catalog, PatchSelection choice, bool apply)
         {
+            // Defensive: never check or repair a patch that Patch Manager parked (it would be downloaded again).
+            var parked = choice.Names.Where(n => PatchParking.IsParked(state.patches_dir, n)).ToList();
+            if (parked.Count != 0) { choice.Names = choice.Names.Except(parked, StringComparer.OrdinalIgnoreCase).ToArray(); Say("Skipped parked patches (turn them on in Patch Manager to update): " + string.Join(", ", parked)); }
             state.selection_root = state.patches_dir; state.selected_patches = choice.Names.ToList(); state.Save();
             updater.VerifyExisting = choice.Verify;
             status.Text = "Checking and repairing only: " + string.Join(", ", choice.Names);

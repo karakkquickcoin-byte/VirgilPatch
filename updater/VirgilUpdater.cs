@@ -27,9 +27,9 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyCompany("VirgilPatch")]
 [assembly: System.Reflection.AssemblyProduct("Chronicles of Lordaeron")]
 [assembly: System.Reflection.AssemblyCopyright("VirgilPatch contributors")]
-[assembly: System.Reflection.AssemblyVersion("1.5.15.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.5.15.0")]
-[assembly: System.Reflection.AssemblyInformationalVersion("1.5.15")]
+[assembly: System.Reflection.AssemblyVersion("1.5.16.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.5.16.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("1.5.16")]
 [assembly: System.Runtime.InteropServices.ComVisible(false)]
 
 namespace VirgilPatch
@@ -39,7 +39,7 @@ namespace VirgilPatch
         public const string Owner = "karakkquickcoin-byte";
         public const string Repo = "VirgilPatch";
         public const string Branch = "main";
-        public const string UserAgent = "VirgilPatchUpdater/1.5.15";
+        public const string UserAgent = "VirgilPatchUpdater/1.5.16";
         public static string StateDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "VirgilPatch");
         public static bool StartAmbienceMuted;
     }
@@ -829,6 +829,12 @@ namespace VirgilPatch
             var chosen = new HashSet<string>(selection ?? catalog.Patches, StringComparer.OrdinalIgnoreCase);
             if (selection != null && (chosen.Count == 0 || chosen.Any(n => !catalog.Patches.Contains(n, StringComparer.OrdinalIgnoreCase))))
                 throw new InvalidDataException("Choose at least one published patch folder.");
+            // Patch Manager: patches parked in PatchesOFF are never updated (that would download them again into Patches).
+            // Turned back on, they are in Patches again and this scan compares and updates them like any other patch.
+            var parkedNow = chosen.Where(n => PatchParking.IsParked(state.patches_dir, n)).ToList();
+            foreach (var parked in parkedNow)
+            { chosen.Remove(parked); Log("Skipped " + parked + ": parked in PatchesOFF. Turn it on in Patch Manager to update it."); }
+            if (parkedNow.Count != 0 && chosen.Count == 0) throw new InvalidDataException("Every chosen patch is parked in PatchesOFF. Turn one on in Patch Manager first.");
             var p = new Plan { Commit = catalog.Commit, Published = catalog.Published, TargetRoot = checkedRoot };
             foreach (var key in catalog.VerificationTargets) if (chosen.Contains(key.Substring(0, key.IndexOf('/')))) p.VerificationTargets.Add(key);
             Log("Checking Patches folder: " + p.TargetRoot);
