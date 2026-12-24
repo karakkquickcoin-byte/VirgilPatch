@@ -353,6 +353,7 @@ namespace VirgilPatch
             voiceManagerBtn.SetBounds(752, 398, 200, 40);
             voiceManagerBtn.Click += delegate { OpenVoiceManager(); };
             Controls.Add(voiceManagerBtn);
+            Shown += delegate { VoiceHint(); };
             Controls.Add(phasePlaque);
             Controls.Add(linksBtn);
             AcceptButton = updateBtn;

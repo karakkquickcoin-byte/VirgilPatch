@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.Drawing;
+using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -49,11 +50,17 @@ namespace VirgilPatch
             ClientSize = new Size(640, 470); BackColor = LauncherPalette.Panel; ForeColor = LauncherPalette.Text;
 
             question.Font = new Font("Georgia", 17f); question.ForeColor = LauncherPalette.Cream;
-            question.Text = "Install character voices?";
+            bool steady = VoiceSteady.Needed(x), update = installed != null && addon != AddonState.Missing;
+            question.Text = update ? "Update character voices?" : "Install character voices?";
             question.SetBounds(24, 18, 592, 36);
-            bool ready = installed != null && (addon == AddonState.Current || addon == AddonState.Newer);
+            bool ready = installed != null && (addon == AddonState.Current || addon == AddonState.Newer) && !steady;
+            if (ready) question.Text = "Character voices";
             about.Text = ready
                 ? "The addon and the race voices are already installed.\r\n\r\nVoices: " + installed
+                : update
+                ? "Yes updates the Spoken Players addon: one lasting voice per character, natural pauses, tone, and better names. " +
+                  "Your settings stay, and the old copy is kept." + (steady ? "\r\n\r\nIt also makes the voices speak at a steadier pace. Windows asks for permission once for that." : "") +
+                  "\r\n\r\nThe race voices are already on this PC:\r\n" + installed + "\r\n\r\nClose WoW and the Epsilon launcher first."
                 : "Players and NPCs speak their chat out loud, each race in its own voice.\r\n\r\n" +
                   (installed != null
                     ? "Yes installs the Spoken Players addon. The race voices are already on this PC:\r\n" + installed + "\r\n\r\n"
@@ -62,6 +69,7 @@ namespace VirgilPatch
                       "Windows will ask for permission once. The voices come from the addon's author, sahnetee. Their setup adds the author's own certificate " +
                       "to the ones Windows trusts, because WoW only loads signed voices. Uninstalling the voices removes it.\r\n\r\n") +
                   "All files go into this Epsilon folder and nowhere else:\r\n" + x.Main + "\r\n\r\nClose WoW and the Epsilon launcher first.";
+            if (update) Yes.Text = "Yes, update";
             about.SetBounds(24, 62, 592, 262);
             status.ForeColor = LauncherPalette.Gold; status.SetBounds(24, 330, 520, 40);
             percent.Font = new Font("Segoe UI", 12f, FontStyle.Bold); percent.SetBounds(546, 330, 70, 26);
@@ -109,7 +117,7 @@ namespace VirgilPatch
                 IProgress<string> phase = new Progress<string>(p => {
                     if (work == null || operation.IsCancellationRequested) return;
                     status.Text = p;
-                    if (p.StartsWith("Installing the voices", StringComparison.Ordinal)) No.Enabled = false;   // the setup must not be cut off
+                    if (p.StartsWith("Installing the voices", StringComparison.Ordinal) || p.StartsWith("Steadying", StringComparison.Ordinal)) No.Enabled = false;   // the setup must not be cut off
                 });
                 report.Report(Tuple.Create(0, ""));
                 try
@@ -120,10 +128,10 @@ namespace VirgilPatch
                     work = null;
                     bar.Value = 1000; percent.Text = "100%"; amount.Text = "";
                     question.Text = voices ? "Done. Start Epsilon." : "Addon installed";
-                    status.Text = done;
-                    about.Text = voices
+                    status.Text = "";
+                    about.Text = done + "\r\n\r\n" + (voices
                         ? "Type /sp test in game to hear it, or /sp for settings.\r\n\r\nIf the addon is off, tick Spoken Players in the AddOns list on the character screen."
-                        : "The author's website is opening. Download the setup there and run it yourself, then start Epsilon and type /sp test.\r\n\r\n" + VoiceFile.Site;
+                        : "The author's website is opening. Download the setup there and run it yourself, then start Epsilon and type /sp test.\r\n\r\n" + VoiceFile.Site);
                 }
                 catch (OperationCanceledException) { cancelled = true; }
                 catch (Exception ex) { failure = ex.Message; }
@@ -158,6 +166,16 @@ namespace VirgilPatch
             }
             if (string.IsNullOrEmpty(state.patches_dir) && !PickFolder()) return;
             if (VoiceManagerWindow.Open(this, state.patches_dir)) status.Text = "Voice Manager closed.";
+            VoiceHint();
+        }
+
+        // Tells players who have the voices that there is a newer version. Nothing is installed by itself.
+        internal void VoiceHint()
+        {
+            bool update = false;
+            try { var x = VoiceLayout.Resolve(state.patches_dir); update = VoiceAddon.Outdated(x) || (Directory.Exists(x.Addon) && VoiceSteady.Needed(x)); }
+            catch (Exception) { }
+            voiceManagerBtn.Text = update ? "Voice Manager: update" : "Voice Manager";
         }
     }
 }

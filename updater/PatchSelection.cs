@@ -56,7 +56,7 @@ namespace VirgilPatch
                 list.Columns.Add("Patch", 280); list.Columns.Add("Installed", 95); list.Columns.Add("Available", 95);
                 list.Columns.Add("Size", 90); list.Columns.Add("Status", 115);
                 bool saved = string.Equals(state.selection_root, state.patches_dir, StringComparison.OrdinalIgnoreCase);
-                var parkedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                var parkedNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);   // patch -> its folder in PatchesOFF
                 foreach (var name in catalog.Patches)
                 {
                     bool existing = false;
@@ -71,7 +71,9 @@ namespace VirgilPatch
                     if (!catalog.Versions.TryGetValue(name, out available)) available = "legacy";
                     if (!catalog.DisplayNames.TryGetValue(name, out display)) display = name;
                     string installed = existing ? "unknown" : "-";
-                    if (existing) try {
+                    string offline = existing ? null : PatchParking.ParkedFolder(state.patches_dir, name, catalog.InstallFolders.ContainsKey(name));
+                    if (offline != null) try { existingRoot = Safety.Under(PatchParking.OffRoot(state.patches_dir), offline); installed = "unknown"; } catch (Exception) { }
+                    if (existing || offline != null) try {
                         var metadata = Safety.Under(existingRoot, "patch.json");
                         if (File.Exists(metadata) && new FileInfo(metadata).Length <= Safety.MaxMetadataBytes) {
                             var data = StrictJson.Read(File.ReadAllBytes(metadata), (int)Safety.MaxMetadataBytes);
@@ -80,16 +82,24 @@ namespace VirgilPatch
                         }
                     } catch (Exception) { installed = "unknown"; }
                     long bytes = catalog.Files.Values.Where(f => f.Patch == name && f.Name != "patch.json").Sum(f => f.Size);
-                    bool parked = !existing && PatchParking.IsParked(state.patches_dir, name);
-                    if (parked) parkedNames.Add(name);
-                    var row = new ListViewItem(new[] { display, installed, available, Size(bytes), parked ? "parked (OFF)" : existing ? "on this PC" : "not installed" }) { Tag = name };
+                    bool parked = offline != null;
+                    if (parked) parkedNames[name] = offline;
+                    var row = new ListViewItem(new[] { display, installed, available, Size(bytes), parked ? "OFFLINE" : existing ? "on this PC" : "not installed" }) { Tag = name };
                     row.Checked = !parked && (saved ? state.selected_patches.Contains(name, StringComparer.OrdinalIgnoreCase) : existing);
-                    if (parked) row.ToolTipText = "Parked in PatchesOFF by Patch Manager. Turn it on in Patch Manager to update it.";
+                    if (parked) row.ToolTipText = "Offline: this patch is in PatchesOFF. Tick it to turn it live.";
                     list.Items.Add(row);
                 }
                 // A parked patch is complete in PatchesOFF; updating it here would download it all again into Patches.
                 list.ShowItemToolTips = true;
-                list.ItemCheck += (s, e) => { if (parkedNames.Contains(list.Items[e.Index].Tag as string)) e.NewValue = CheckState.Unchecked; };
+                // Ticking it asks to turn it live first: one whole-folder move back into Patches.
+                bool many = false;
+                list.ItemCheck += (s, e) => {
+                    var row = list.Items[e.Index];
+                    if (!parkedNames.ContainsKey((string)row.Tag)) return;
+                    bool asked = e.NewValue == CheckState.Checked && !many;
+                    e.NewValue = CheckState.Unchecked;
+                    if (asked) list.BeginInvoke((Action)delegate { if (TurnLive(dialog, state.patches_dir, parkedNames, row)) row.Checked = true; });
+                };
                 var verify = new CheckBox { Text = "Deep repair: re-verify unchanged files too (extra local disk reading)", AutoSize = true, Location = new Point(24, 320), ForeColor = Foreground };
                 var clear = new LauncherButton { Text = "Clear all", Location = new Point(24, 363), Size = new Size(110, 34) };
                 var all = new LauncherButton { Text = "Select all", Location = new Point(144, 363), Size = new Size(110, 34) };
@@ -98,9 +108,10 @@ namespace VirgilPatch
                 var cancel = new LauncherButton { Text = "Cancel", Location = new Point(380, 405), Size = new Size(116, 36), DialogResult = DialogResult.Cancel };
                 list.ItemChecked += (s, e) => accept.Enabled = list.CheckedItems.Count > 0;
                 clear.Click += delegate { for (int i = 0; i < list.Items.Count; i++) list.Items[i].Checked = false; };
-                all.Click += delegate { for (int i = 0; i < list.Items.Count; i++) list.Items[i].Checked = true; };
+                all.Click += delegate { many = true; for (int i = 0; i < list.Items.Count; i++) list.Items[i].Checked = true; many = false; };
                 dialog.Controls.AddRange(new Control[] { Text("Choose only the folders you want. Unselected patches stay untouched.", 24, 20, 682, 28),
-                    Text("Totals are package sizes; only changed files download. Classic and HD can be selected separately.", 24, 51, 682, 30),
+                    Text(parkedNames.Count == 0 ? "Totals are package sizes; only changed files download. Classic and HD can be selected separately."
+                        : "OFFLINE patches are in PatchesOFF. Tick one to turn it live. Only changed files download.", 24, 51, 682, 30),
                     list, verify, clear, all, troubleshoot, Text("Only missing or changed files are downloaded, including after a failed update.", 24, 406, 340, 40), accept, cancel });
                 dialog.AcceptButton = accept; dialog.CancelButton = cancel;
                 var answer = dialog.ShowDialog(owner);
@@ -108,6 +119,31 @@ namespace VirgilPatch
                 if (answer != DialogResult.OK) return null;
                 return new PatchSelection { Names = list.CheckedItems.Cast<ListViewItem>().Select(c => (string)c.Tag).ToArray(), Verify = verify.Checked };
             }
+        }
+
+        internal static Func<string, bool> AskLive;         // tests
+        internal static Action<string> LiveFailed;          // tests
+        // Moves one offline patch back into Patches after a Yes. True when it is live now.
+        static bool TurnLive(IWin32Window owner, string patches, Dictionary<string, string> parked, ListViewItem row)
+        {
+            string name = (string)row.Tag, folder;
+            if (!parked.TryGetValue(name, out folder)) return true;
+            string question = folder + " is offline: it is in PatchesOFF, so Epsilon does not load it.\r\n\r\nTurn it live? The whole folder moves back into Patches. Nothing is downloaded or changed inside it.";
+            if (!(AskLive != null ? AskLive(question) : MessageBox.Show(owner, question, "Turn patch live", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)) return false;
+            try
+            {
+                PatchParking.RequireClosed();
+                PatchParking.Move(patches, new PatchMove { Name = folder, TurnOn = true });
+            }
+            catch (Exception ex)
+            {
+                if (LiveFailed != null) LiveFailed(ex.Message);
+                else MessageBox.Show(owner, ex.Message, "Turn patch live", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return false;
+            }
+            parked.Remove(name);
+            row.SubItems[4].Text = "live"; row.ToolTipText = "";
+            return true;
         }
 
         public static DialogResult Installation(IWin32Window owner, InstallationInspection inspection) {
@@ -125,7 +161,7 @@ namespace VirgilPatch
                 var close=new LauncherButton{Text="Close",Location=new Point(486,496),Size=new Size(220,36),DialogResult=DialogResult.OK};dialog.Controls.AddRange(new Control[]{details,close});dialog.AcceptButton=close;dialog.ShowDialog(owner);
             }
         }
-        internal const string ChangelogText = "1.5.17 - Voice Manager\nInstalls the Spoken Players addon and all race voices into your Epsilon folder with one Yes, or only the addon if you prefer the author's website. Every file is checked against a fingerprint built into the launcher. Windows asks for permission once.\n\n1.5.14 - Installation folder check\nNearby-folder discovery skips junctions and inaccessible folders. The selected installation still requires the normal folder checks.\n\n1.5.11 - Automatic filename checks across patches\nChecks every installed patch manifest in the background on launch. Repairs capitalization in managed files and nested folders after fresh checksum verification. Missing, modified or unmanaged mismatches are reported for manual verification. No patch downloads or enabling changes.\n\n1.5.10 - Automatic Wallpiece05 repair\nOn launch, repairs the two affected installed filenames after checking their saved checksums. No downloads, patch enabling or metadata changes. Other updates remain manual.\n\n1.5.9 - Exact filename repair\nRepairs capitalization differences between installed files and patch.json, including files whose contents are already current. Prevents Epsilon reporting existing files as missing. No asset redownload is needed for spelling alone.\n\n1.5.8 - Diagnostics button layout\nCorrects the oversized Patches folder label covering Copy diagnostics at different window sizes. All 1.5.7 security protections and existing update behavior retained.\n\n1.5.7 - Five additive security checks\nStrict signed-release and saved-state JSON validation; immutable download commit/path validation; complete Windows reserved-device name rejection; exclusive per-Patches update lock. Existing migration, targeted verification, repair, privacy and five-use folder confirmation retained. Antivirus acceptance is a separate verdict.\n\n1.5.6 - Installation folder checks\nChecks Epsilon.exe and Data, _retail_/Wow.exe and EpsilonAddon.dll, and nearby Patches folders. Every fifth Update use asks you to confirm the exact path. Problem installing? Check folders runs it immediately. No automatic switching or deletion. Changelog gear added.\n\n1.5.5 - Private support diagnostics\nCopy diagnostics reports tokenized paths, detected folders, nearby installations, migration events and error codes. Personal path parts, network/drive identifiers and raw error messages are omitted. No automatic upload.\n\n1.5.4 - Targeted three-stage verification\nRecent added/changed assets bypass cached hashes. New files are checked before placement, at their installed path, and before finalization. Plans are bound to the checked folder. Full Deep repair remains available.\n\n1.5.3 - Existing folder migration\nConfirmed Update reuses existing versions, consolidates into fixed (5.0.0) folders, and archives duplicates outside Patches. Repairs, retry and independent selections retained.\n\n1.5.2 - Online patch numbering\nFive online packages start at 5.0.0, then advance independently through 5.0.0.1 and later revisions. Installed/Available version columns and publisher source compatibility.\n\n1.5.1 and earlier - Signed launcher updates and safety\nProgram self-update on launch; game patch changes require explicit Update confirmation. Path/link validation, checksums, atomic file placement, metadata-last updates, cancellation and retry protections. Launcher video and ambience with fallbacks.\n\nGame patch releases are separate from updater versions. Opening the updater does not install or rename game patches.";
+        internal const string ChangelogText = "1.5.18 - Better voices, offline patches\nVoice Manager now updates the voices: every character keeps one voice, more natural pauses, steadier speech, tone such as (sad) or (whispers), better name pronunciation, and creatures stay silent. Open Voice Manager and press Yes to get it.\nPatches you moved into PatchesOFF by hand are now shown as OFFLINE instead of not installed. Tick one to turn it live. Patch Manager shows LIVE and OFFLINE and notices folders you move while it is open.\n\n1.5.17 - Voice Manager\nInstalls the Spoken Players addon and all race voices into your Epsilon folder with one Yes, or only the addon if you prefer the author's website. Every file is checked against a fingerprint built into the launcher. Windows asks for permission once.\n\n1.5.14 - Installation folder check\nNearby-folder discovery skips junctions and inaccessible folders. The selected installation still requires the normal folder checks.\n\n1.5.11 - Automatic filename checks across patches\nChecks every installed patch manifest in the background on launch. Repairs capitalization in managed files and nested folders after fresh checksum verification. Missing, modified or unmanaged mismatches are reported for manual verification. No patch downloads or enabling changes.\n\n1.5.10 - Automatic Wallpiece05 repair\nOn launch, repairs the two affected installed filenames after checking their saved checksums. No downloads, patch enabling or metadata changes. Other updates remain manual.\n\n1.5.9 - Exact filename repair\nRepairs capitalization differences between installed files and patch.json, including files whose contents are already current. Prevents Epsilon reporting existing files as missing. No asset redownload is needed for spelling alone.\n\n1.5.8 - Diagnostics button layout\nCorrects the oversized Patches folder label covering Copy diagnostics at different window sizes. All 1.5.7 security protections and existing update behavior retained.\n\n1.5.7 - Five additive security checks\nStrict signed-release and saved-state JSON validation; immutable download commit/path validation; complete Windows reserved-device name rejection; exclusive per-Patches update lock. Existing migration, targeted verification, repair, privacy and five-use folder confirmation retained. Antivirus acceptance is a separate verdict.\n\n1.5.6 - Installation folder checks\nChecks Epsilon.exe and Data, _retail_/Wow.exe and EpsilonAddon.dll, and nearby Patches folders. Every fifth Update use asks you to confirm the exact path. Problem installing? Check folders runs it immediately. No automatic switching or deletion. Changelog gear added.\n\n1.5.5 - Private support diagnostics\nCopy diagnostics reports tokenized paths, detected folders, nearby installations, migration events and error codes. Personal path parts, network/drive identifiers and raw error messages are omitted. No automatic upload.\n\n1.5.4 - Targeted three-stage verification\nRecent added/changed assets bypass cached hashes. New files are checked before placement, at their installed path, and before finalization. Plans are bound to the checked folder. Full Deep repair remains available.\n\n1.5.3 - Existing folder migration\nConfirmed Update reuses existing versions, consolidates into fixed (5.0.0) folders, and archives duplicates outside Patches. Repairs, retry and independent selections retained.\n\n1.5.2 - Online patch numbering\nFive online packages start at 5.0.0, then advance independently through 5.0.0.1 and later revisions. Installed/Available version columns and publisher source compatibility.\n\n1.5.1 and earlier - Signed launcher updates and safety\nProgram self-update on launch; game patch changes require explicit Update confirmation. Path/link validation, checksums, atomic file placement, metadata-last updates, cancellation and retry protections. Launcher video and ambience with fallbacks.\n\nGame patch releases are separate from updater versions. Opening the updater does not install or rename game patches.";
 
         public static string Summary(Plan plan)
         {
@@ -223,7 +259,7 @@ namespace VirgilPatch
         void CheckChosen(Updater updater, Plan catalog, PatchSelection choice, bool apply)
         {
             // Defensive: never check or repair a patch that Patch Manager parked (it would be downloaded again).
-            var parked = choice.Names.Where(n => PatchParking.IsParked(state.patches_dir, n)).ToList();
+            var parked = choice.Names.Where(n => PatchParking.IsParked(state.patches_dir, n, catalog.InstallFolders.ContainsKey(n))).ToList();
             if (parked.Count != 0) { choice.Names = choice.Names.Except(parked, StringComparer.OrdinalIgnoreCase).ToArray(); Say("Skipped parked patches (turn them on in Patch Manager to update): " + string.Join(", ", parked)); }
             state.selection_root = state.patches_dir; state.selected_patches = choice.Names.ToList(); state.Save();
             updater.VerifyExisting = choice.Verify;

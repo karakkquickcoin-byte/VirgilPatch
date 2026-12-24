@@ -83,7 +83,7 @@ namespace VirgilPatch
             ClientSize = new Size(640, 560); BackColor = LauncherPalette.Panel; ForeColor = LauncherPalette.Text;
 
             var intro = new Label { UseMnemonic = false, Text =
-                "Ticked = ON (stays in Patches, Epsilon loads it). Unticked = OFF (parked in PatchesOFF, Epsilon skips it).\r\n" +
+                "Ticked = LIVE (in Patches, Epsilon loads it). Unticked = OFFLINE (in PatchesOFF, Epsilon skips it).\r\n" +
                 "Epsilon reads every file of every folder in Patches at launch, so parking unused patches speeds it up." };
             intro.SetBounds(16, 12, 608, 44);
             list.SetBounds(16, 62, 608, 250);
@@ -117,8 +117,29 @@ namespace VirgilPatch
                 MessageBox.Show(this, "Patch Manager is still moving folders. Use Stop now and wait for the current folder to finish.", Text,
                     MessageBoxButtons.OK, MessageBoxIcon.Information);
             };
-            Shown += async delegate { Reload(); SeedDefault(); RefreshLoadouts(); await OfferUnfinished(); };
+            Shown += async delegate { Reload(); SeedDefault(); RefreshLoadouts(); watch.Tick += delegate { NoticeMoves(); }; watch.Start(); await OfferUnfinished(); };
         }
+
+        // Patch folders moved by hand while this window is open are noticed; ticks not applied yet are kept.
+        readonly System.Windows.Forms.Timer watch = new System.Windows.Forms.Timer { Interval = 1500 };
+        static string Flags(IEnumerable<ParkedPatch> all) { return string.Join("|", all.Select(e => e.Name + (e.InPatches ? "+" : "") + (e.InOff ? "-" : ""))); }
+        internal void NoticeMoves()
+        {
+            if (work != null) return;
+            List<ParkedPatch> now;
+            try { now = PatchParking.List(patches); } catch (Exception) { return; }
+            if (Flags(now) == Flags(entries)) return;
+            var before = entries.ToDictionary(e => e.Name, e => e, StringComparer.OrdinalIgnoreCase); var ticked = Ticked();
+            Reload();
+            for (int i = 0; i < entries.Count; i++)
+            {
+                ParkedPatch was;
+                if (!entries[i].Conflict && before.TryGetValue(entries[i].Name, out was) && was.InPatches == entries[i].InPatches && was.InOff == entries[i].InOff)
+                    list.SetItemChecked(i, ticked.Contains(entries[i].Name));
+            }
+            status.Text = "Your patch folders changed outside Patch Manager. The list is up to date again.";
+        }
+        protected override void Dispose(bool disposing) { if (disposing) watch.Dispose(); base.Dispose(disposing); }
 
         void Reload()
         {
@@ -126,10 +147,10 @@ namespace VirgilPatch
             catch (Exception ex) { entries = new List<ParkedPatch>(); status.Text = ex.Message; }
             list.BeginUpdate(); list.Items.Clear();
             foreach (var e in entries)
-                list.Items.Add(e.Name + (e.Conflict ? "   (in BOTH Patches and PatchesOFF - fix by hand, not moved)" : e.InPatches ? "" : "   (parked)"), e.InPatches);
+                list.Items.Add(e.Name + (e.Conflict ? "   (in BOTH Patches and PatchesOFF - fix by hand, not moved)" : e.InPatches ? "   -  LIVE" : "   -  OFFLINE"), e.InPatches);
             list.EndUpdate();
             int on = entries.Count(e => e.InPatches && !e.Conflict), off = entries.Count(e => !e.InPatches);
-            status.Text = on + " on, " + off + " parked. Tick what you want on, then Apply changes.";
+            status.Text = on + " live, " + off + " offline. Tick what you want live, then Apply changes.";
         }
 
         HashSet<string> Ticked()
@@ -160,9 +181,10 @@ namespace VirgilPatch
             var name = loadouts.SelectedItem as string;
             List<string> wanted;
             if (name == null || !settings.Loadouts.TryGetValue(name, out wanted)) return;
+            var missing = new List<string>();
+            var on = PatchParking.Resolve(wanted, entries, missing);
             for (int i = 0; i < entries.Count; i++)
-                if (!entries[i].Conflict) list.SetItemChecked(i, wanted.Contains(entries[i].Name, StringComparer.OrdinalIgnoreCase));
-            var missing = wanted.Where(w => !entries.Any(e => string.Equals(e.Name, w, StringComparison.OrdinalIgnoreCase))).ToList();
+                if (!entries[i].Conflict) list.SetItemChecked(i, on.Contains(entries[i].Name));
             status.Text = "Loadout \"" + name + "\" ticked. Nothing moves until you press Apply changes." +
                 (missing.Count == 0 ? "" : " Not installed: " + string.Join(", ", missing));
         }
