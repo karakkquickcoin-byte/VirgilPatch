@@ -3,8 +3,8 @@ namespace VirgilPatch
 {
     static class VoicePins
     {
-        internal const string AddonVersion = "0.24.1-epsilon8";
-        internal const string AddonZip = "be75f748d8fd62909b994b739330e078a6b246d672442975f463c94971707c50";
+        internal const string AddonVersion = "0.24.1-epsilon11";
+        internal const string AddonZip = "91b0ed840ca8f813c76aa125092120c6862f21c67b343830390fae2fd3847c06";
         internal const string Setup = "f546b6b8a2f6de3b989b8f6a15b9243d7807ca2d0043f6dae5bc31fe3e7dba76";
         internal const long SetupBytes = 13598464;
         internal const string Engine = "83345726e82937ff03d6818c327aa5be1d2d61ac8431b1e02efee9afe1500cbd";
@@ -13,28 +13,34 @@ namespace VirgilPatch
             "Core.lua|a6585e29dc23aa1c642a6924cbd5ad7a9c06c52a3fd007feee6834ba27d51fdc",
             "Display.lua|91ea9fff526fea11a7f321df54b48fa43555b54429a45f0f8058a4dab28f64a7",
             "EpsilonCompat.lua|27b12cdfe2d0b37699159f58298c387565ba068b55fccc9d45684e97501d6d07",
-            "EpsilonModels.lua|335d005bebda4639e4fd29a97d4452befd67af8ffa6b48b9456e132d1ad939d2",
-            "EpsilonNPC.lua|14421809e84b05cb4a6d4a238370379f4698b8046f0260250a4cc312de677292",
+            "EpsilonLock.lua|061e27c678138c97f711d780af3e491abd8dd4e23727494da639b8bdb80b5ed9",
+            "EpsilonModels.lua|52a02f10c652abc6ccf28109d3656779fdf27f3c3f58f986fa49fc2f60243fbd",
+            "EpsilonNPC.lua|cfa97da49604762d1bfeda57563d7e5adbb7fa1a748ebadacd86ab6e23d0034d",
+            "EpsilonPause.lua|6a1b823561005ba97009fcb61bc3b1b496b51d17bb54d08acdb08eb6fd1fda08",
             "EpsilonPhase.lua|b2700d4e53271c9a02de2e3e423b7d56073aa372844390179a96abb4ebf9df3d",
             "EpsilonRoles.lua|51b33fef9a7e98bbb4282e310c0ec1788ca3f433193029fcc91c5348361df55f",
+            "EpsilonSay.lua|538b7d5409113b57a100547678c0bded58e41571af6a21896d6f691fae3d06f9",
             "EpsilonSmooth.lua|9691f16bdca68ec1589a517ab6453c679d5ad191b2fa9babfe788cd3477b542d",
+            "EpsilonTags.lua|6c2b3f550bf794a5195837e509bb5253480ab3d8d7474d3af54c6eee95d893ee",
+            "EpsilonTell.lua|b407f4851bd005dbaf3597a229561d07f0524acd874b4375f7288a264ae21caf",
+            "EpsilonTone.lua|f6496cbe1aafae9134c6b537f0c48aab9922956d7420f1586a6ccad680cfe111",
             "Greetings.lua|d24af11412462c23bca992a3eba5cc80e7e04a967901eb75e5ecec8944f4e059",
             "Hidden.lua|936fc52bb0693116ab962e70a7831fd9ab0e826dff56c6e8f301ee1bf720741d",
             "Missing.lua|9f8637f44064000dad00410291dbadba24c94b6dfd387be27fd24419995768ff",
             "Mutes.lua|e0cc61d88d09ffad072292cd6db11cdb7372c70856bebec7c474454b03c94465",
-            "Options.lua|c7b972eccbcea189eb1da43a500e203e9bc3f00148d33254352b2d055b73a2a1",
+            "Options.lua|dfa7ad3db6dbd9401ba918f3e942e6f9a4ea0ffdafe9a7bbeb021703eac9e64b",
             "Overrides.lua|93ad6d0afcadb35fa3f8901aae243d69bcfecb1640b1a2871d7c8adff4c49075",
             "README.md|0f0897694d9ad40bd58c1d5ac4d7856f76461f6e3233936c83f6c16396d29149",
             "RaceVoices.lua|561b157919d9398b19d89dd4eec030594d1f26591ffd938fa8bb0769b349081b",
             "Replacements.lua|e7f03dfe215d2b772177d01e8bbd559f8366ce3acbd333e62364f7cfaad79c18",
             "Sharing.lua|89348c4474eb27c0c407e41a352457f081d918034954a7ab5d3751db9125e5ec",
             "Speakers.lua|e5306f77183c972a14282b239c24e415da71b46cfa1dc57e7ca0247780440c53",
-            "Speech.lua|17434ecf5ebddaeb29311580472722fbf7b2512565a60d088405d46a15f41a05",
-            "SpokenPlayers.toc|7275f41eb25be16cef0a095f0f7956a5ad8ea672292922d21faf0f54661f9c93",
-            "Text.lua|f57e93fcfd94ba8a8f3893f3645564128ff8141ac4b23cd21e6ee39a0e2dc46a",
+            "Speech.lua|46848f69c29eac559b767e885b73e85d4f383cd5efb4d8bfc324fb6f54e2ce8e",
+            "SpokenPlayers.toc|f2f514e571c063b0f0284362ea954f7e1970832019220644a8e5777e2c1d4b7c",
+            "Text.lua|7ce6e37712d1a77d98379c2e1c63265c45269065367877ff88bc9d65d9877497",
             "Textures/Icon.tga|543b2eee8da5cee5d8b0104734bba284ffd4a82670c9552d20875fc2de8d51bc",
             "Voicepack.lua|d81e8f2197093f7fd32d68a07ab30c20b636170c721689a30732f453e724a569",
-            "Voices.lua|592ea217cf23ba36bb3afccf3fa5db5debb843b0412f68601b9997d8dc1be1a5",
+            "Voices.lua|0b7694a19cd81e8d260a54fdabaf0e4530da4335f71d37c1ca3aefe950403784",
             "Volumes.lua|132d2428a886e3c650c9cdc7296b1540b7fa440918d30e351d46f987d47bce47",
         };
         // model|sha256|bytes

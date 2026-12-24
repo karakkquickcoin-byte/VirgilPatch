@@ -149,6 +149,16 @@ namespace VirgilPatch
 
         static bool Matches(string path, string pin) { return File.Exists(path) && VoiceHash.OfFile(path) == pin; }
 
+        // The installed addon is an older version than this launcher's. Reads one small file.
+        internal static bool Outdated(VoiceLayout x)
+        {
+            Safety.NoLinks(x.Addon);
+            string toc = Path.Combine(x.Addon, "SpokenPlayers.toc");
+            if (!File.Exists(toc) || new FileInfo(toc).Length >= 65536) return false;
+            var m = Regex.Match(File.ReadAllText(toc), @"^## Version:[ \t]*(\S+)", RegexOptions.Multiline);
+            return m.Success && Revision(m.Groups[1].Value) < Revision(VoicePins.AddonVersion);
+        }
+
         // Returns the backup folder of a replaced copy, or null. The old copy is always kept.
         internal static string Install(VoiceLayout x, Action<int, int> progress)
         {
@@ -358,7 +368,8 @@ namespace VirgilPatch
 
     // ---------------------------------------------------------------- installing the voices (administrator)
     enum VoiceResult { Ok = 0, NotAdministrator = 20, BadFolder = 21, GameRunning = 22, UnexpectedFile = 23, WrongFile = 24, UnsafeVoiceFolder = 25,
-                       SetupFailed = 26, CheckFailed = 27, AlreadyElsewhere = 28, Failed = 29 }
+                       SetupFailed = 26, CheckFailed = 27, AlreadyElsewhere = 28, Failed = 29, SteadyFailed = 30 }
+
 
     static class VoiceSetup
     {
@@ -443,14 +454,16 @@ namespace VirgilPatch
         // Entry point of the administrator process. Never shows a window; the launcher explains the result.
         internal static int RunHelper(string[] args)
         {
-            try { return (int)(args.Length == 2 && args[0] == Switch ? Install(args[1]) : VoiceResult.Failed); }
+            try { return (int)(args.Length != 2 ? VoiceResult.Failed : args[0] == Switch ? Install(args[1]) : args[0] == VoiceSteady.Switch ? VoiceSteady.Run(args[1]) : VoiceResult.Failed); }
             catch { return (int)VoiceResult.Failed; }
         }
 
+        internal static bool IsAdmin()
+        { return AdminOverride != null ? AdminOverride() : new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator); }
+
         internal static VoiceResult Install(string patches)
         {
-            if (AdminOverride != null ? !AdminOverride() : !new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator))
-                return VoiceResult.NotAdministrator;
+            if (!IsAdmin()) return VoiceResult.NotAdministrator;
             VoiceLayout x;
             try
             {
@@ -496,6 +509,8 @@ namespace VirgilPatch
                 try { Directory.Delete(temp, false); } catch (IOException) { }
                 // 5. What Windows now loads is our file, in our folder, and still protected.
                 if (!Verify(x)) return result = VoiceResult.CheckFailed;
+                // 6. A steadier speaking pace. The voices work without it; the launcher offers it again.
+                try { VoiceSteady.Apply(x); } catch (Exception) { }
                 return result = VoiceResult.Ok;
             }
             finally
@@ -546,9 +561,70 @@ namespace VirgilPatch
                 case VoiceResult.UnsafeVoiceFolder: return "A SpokenPlayers-Voices folder that this launcher did not protect already exists in Epsilon. Rename it, then try again.";
                 case VoiceResult.SetupFailed: return "The voice setup reported an error. Details are in SpokenPlayers-Voices\\install.log.";
                 case VoiceResult.CheckFailed: return "The voices were installed but did not pass the final check. Uninstall \"Spoken Players Voicepack\" in Windows' Apps settings, then try again.";
+                case VoiceResult.SteadyFailed: return "The voices work, but their speaking pace could not be made steadier.";
                 case VoiceResult.AlreadyElsewhere: return "The voices are already installed in another folder on this PC.";
                 default: return "The voice setup stopped unexpectedly (code " + code + ").";
             }
+        }
+    }
+
+    // ---------------------------------------------------------------- a steadier speaking pace (administrator)
+    // One number in each voice's voice.json: "noise_w", how much the length of every sound varies at random. The author's
+    // 0.65 makes speech speed up and slow down; 0.1 halves that. Only in the voice folder this launcher made and protects.
+    static class VoiceSteady
+    {
+        internal const string Switch = "--voice-steady";
+        const string Wanted = "0.1";
+        static readonly Regex Setting = new Regex("(\"noise_w\"\\s*:\\s*)([0-9]{1,2}(?:\\.[0-9]{1,6})?)(?=\\s*[,}\\r\\n])");
+
+        static IEnumerable<string> Files(VoiceLayout x)
+        {
+            return VoicePins.Models.Select(m => Path.Combine(x.Voices, "voices", m.Split('|')[0], "voice.json")).Where(File.Exists);
+        }
+
+        // The file's text with the steadier setting, or null when it has it already (or has none to change).
+        static string Steadier(string path)
+        {
+            if (new FileInfo(path).Length > 65536) return null;
+            string text = File.ReadAllText(path);
+            var found = Setting.Matches(text);
+            if (found.Count != 1 || double.Parse(found[0].Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture) <= 0.1) return null;
+            return Setting.Replace(text, m => m.Groups[1].Value + Wanted);
+        }
+
+        // True when this Epsilon's own voices still have the uneven pace. Never throws.
+        internal static bool Needed(VoiceLayout x)
+        {
+            try { return string.Equals(VoiceSetup.Installed(), x.Voices, StringComparison.OrdinalIgnoreCase) && Files(x).Any(f => Steadier(f) != null); }
+            catch (Exception) { return false; }
+        }
+
+        internal static void Apply(VoiceLayout x)
+        {
+            foreach (var file in Files(x))
+            {
+                x.Guard(file);
+                string text = Steadier(file);
+                if (text == null) continue;
+                string fresh = x.Guard(file + ".new");
+                Safety.DeleteTemp(fresh);
+                using (var f = new FileStream(fresh, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                { var b = new System.Text.UTF8Encoding(false).GetBytes(text); f.Write(b, 0, b.Length); f.Flush(true); }
+                File.Replace(fresh, file, null);
+            }
+        }
+
+        internal static VoiceResult Run(string patches)
+        {
+            if (!VoiceSetup.IsAdmin()) return VoiceResult.NotAdministrator;
+            VoiceLayout x;
+            try { x = VoiceLayout.Resolve(patches); if (!x.CanLock()) return VoiceResult.BadFolder; x.Guard(x.Voices); }
+            catch { return VoiceResult.BadFolder; }
+            if (PatchParking.GameRunning()) return VoiceResult.GameRunning;
+            if (!string.Equals(VoiceSetup.Installed(), x.Voices, StringComparison.OrdinalIgnoreCase)) return VoiceResult.AlreadyElsewhere;
+            if (!VoiceSetup.SkipLocks && !VoiceSetup.OnlyAdminsCanWrite(Directory.GetAccessControl(x.Voices))) return VoiceResult.UnsafeVoiceFolder;
+            try { Apply(x); } catch (Exception) { return VoiceResult.SteadyFailed; }
+            return Needed(x) ? VoiceResult.SteadyFailed : VoiceResult.Ok;
         }
     }
 
@@ -558,6 +634,7 @@ namespace VirgilPatch
         internal const long InstalledBytes = 3700L * 1024 * 1024;
         internal static Func<string, long> FreeOverride;                  // tests
         internal static Func<VoiceLayout, Action<double>, int> ElevateOverride;   // tests
+        internal static Func<VoiceLayout, int> SteadyOverride;                    // tests
 
         internal static long DownloadBytes { get { return VoiceFile.Wanted().Sum(f => f.Bytes); } }
 
@@ -603,7 +680,16 @@ namespace VirgilPatch
                     string backup = VoiceAddon.Install(x, (d, t) => progress(addonEnd * d / t, ""));
                     string text = "The voice addon is installed." + (backup == null ? "" : " Your previous copy is kept in Interface\\SpokenPlayersBackups.");
                     if (!voices) return text;
-                    if (!wanted) return text + " The race voices were already installed in " + have + ".";
+                    if (!wanted)
+                    {
+                        text += " The race voices were already installed in " + have + ".";
+                        if (!VoiceSteady.Needed(x)) return text;
+                        phase("Steadying the voices. Click Yes when Windows asks");
+                        string problem = null;
+                        try { int steady = SteadyOverride != null ? SteadyOverride(x) : Elevate(x, VoiceSteady.Switch, p => { }); if (steady != 0) problem = VoiceSetup.Explain(steady); }
+                        catch (IOException e) { problem = e.Message; }
+                        return text + (problem == null ? " They now speak at a steadier pace." : " Not done: the steadier speaking pace. " + problem);
+                    }
                     cancel.ThrowIfCancellationRequested();
 
                     VoiceDownload.Fetch(x, phase, (d, t) => progress(10 + (int)(870 * d / t), PatchDialogs.Size(d) + " of " + PatchDialogs.Size(t)), cancel);
@@ -613,7 +699,7 @@ namespace VirgilPatch
                     if (odd != null) throw new InvalidDataException("There is a file that does not belong in SpokenPlayers-Download: " + odd + ". Move it away, then try again.");
                     phase("Installing the voices. Click Yes when Windows asks");
                     progress(880, "");
-                    int code = (ElevateOverride ?? Elevate)(x, part => progress(880 + (int)(119 * part), ""));
+                    int code = (ElevateOverride ?? ((l, p) => Elevate(l, VoiceSetup.Switch, p)))(x, part => progress(880 + (int)(119 * part), ""));
                     if (code != 0) throw new IOException(VoiceSetup.Explain(code));
                     if (VoiceSetup.Installed() == null) throw new IOException(VoiceSetup.Explain((int)VoiceResult.CheckFailed));
                     progress(1000, "");
@@ -623,17 +709,17 @@ namespace VirgilPatch
             }
         }
 
-        static int Elevate(VoiceLayout x, Action<double> progress)
+        static int Elevate(VoiceLayout x, string what, Action<double> progress)
         {
             Process p;
             try
             {
-                p = Process.Start(new ProcessStartInfo(System.Windows.Forms.Application.ExecutablePath, VoiceSetup.Switch + " " + SelfUpdate.QuoteArgument(x.Patches))
+                p = Process.Start(new ProcessStartInfo(System.Windows.Forms.Application.ExecutablePath, what + " " + SelfUpdate.QuoteArgument(x.Patches))
                     { UseShellExecute = true, Verb = "runas", WorkingDirectory = Environment.SystemDirectory });
             }
             catch (System.ComponentModel.Win32Exception e)
             {
-                if (e.NativeErrorCode == 1223) throw new IOException("Windows' permission prompt was answered with No, so the voices were not installed. The downloads are kept for next time.");
+                if (e.NativeErrorCode == 1223) throw new IOException("Windows' permission prompt was answered with No" + (what == VoiceSetup.Switch ? ", so the voices were not installed. The downloads are kept for next time." : ".") + "");
                 throw;
             }
             using (p)

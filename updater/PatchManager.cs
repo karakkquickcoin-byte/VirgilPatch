@@ -104,14 +104,34 @@ namespace VirgilPatch
         }
 
         // True when the patch exists only in PatchesOFF. Never throws: Update uses this to skip parked patches.
-        internal static bool IsParked(string patches, string name)
+        internal static bool IsParked(string patches, string name, bool versioned = false) { return ParkedFolder(patches, name, versioned) != null; }
+
+        // The folder in PatchesOFF that holds this patch, or null when it is live or not there. `versioned`: the folder may
+        // have another version in its name, as Update names folders "Name(5.0.0)" and players move them by hand.
+        internal static string ParkedFolder(string patches, string name, bool versioned)
         {
             try
             {
                 string off = OffRoot(patches);
-                return Directory.Exists(Safety.Under(off, name)) && !Directory.Exists(Safety.Under(patches, name));
+                Func<string, bool> same = f => f.Equals(name, StringComparison.OrdinalIgnoreCase) || (versioned && FolderMigration.IsVariant(name, f));
+                if (Directory.Exists(Safety.Under(patches, name)) || Folders(patches).Any(same)) return null;
+                return Folders(off).Where(same).OrderByDescending(f => FolderMigration.Rank(Safety.Under(off, f)))
+                    .ThenBy(f => f, StringComparer.OrdinalIgnoreCase).FirstOrDefault();
             }
-            catch (Exception) { return false; }
+            catch (Exception) { return null; }
+        }
+
+        // The folders a loadout's patch names mean today. A folder that was renamed by an update still counts.
+        internal static HashSet<string> Resolve(IEnumerable<string> wanted, IList<ParkedPatch> entries, List<string> missing)
+        {
+            var on = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string name in wanted)
+            {
+                var found = entries.FirstOrDefault(e => e.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
+                    ?? entries.Where(e => FolderMigration.IsVariant(name, e.Name)).OrderByDescending(e => e.InPatches).FirstOrDefault();
+                if (found != null) on.Add(found.Name); else missing.Add(name);
+            }
+            return on;
         }
 
         internal static List<PatchMove> Plan(string patches, ICollection<string> wantOn)

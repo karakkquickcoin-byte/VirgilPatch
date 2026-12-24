@@ -95,3 +95,12 @@ Spoken Players is listed as "All Rights Reserved". On 2026-12-24 the maintainer 
 permission and said it is free to use; keep that message. Before publishing, test one complete install, with the Windows
 permission prompt, on a PC that does not have the voices yet. Tests: VoiceManagerTests (offline) and VoiceNetworkSmoke
 (3.5 GB download). Use /main:VirgilPatch.VoiceManagerTests.
+
+## 1.5.18 Voice update, offline patches
+
+Addon 0.24.1-epsilon11. VoiceSteady sets noise_w to 0.1 in the 46 voice.json files: at the end of the administrator step of a
+new install, and for existing 1.5.17 installs through a second administrator switch, --voice-steady, which takes the Patches
+folder and nothing else. It only touches the protected SpokenPlayers-Voices folder; voices installed elsewhere are left alone.
+The main button reads "Voice Manager: update" when the addon is older or the pace is still uneven. PatchParking.ParkedFolder
+matches versioned folder names (FolderMigration.IsVariant) for published patches, so folders moved by hand are not downloaded
+again. Ticking an OFFLINE row in the Update list asks, then does one PatchParking.Move.

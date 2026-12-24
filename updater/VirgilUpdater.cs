@@ -27,9 +27,9 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyCompany("VirgilPatch")]
 [assembly: System.Reflection.AssemblyProduct("Chronicles of Lordaeron")]
 [assembly: System.Reflection.AssemblyCopyright("VirgilPatch contributors")]
-[assembly: System.Reflection.AssemblyVersion("1.5.17.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.5.17.0")]
-[assembly: System.Reflection.AssemblyInformationalVersion("1.5.17")]
+[assembly: System.Reflection.AssemblyVersion("1.5.18.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.5.18.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("1.5.18")]
 [assembly: System.Runtime.InteropServices.ComVisible(false)]
 
 namespace VirgilPatch
@@ -39,7 +39,7 @@ namespace VirgilPatch
         public const string Owner = "karakkquickcoin-byte";
         public const string Repo = "VirgilPatch";
         public const string Branch = "main";
-        public const string UserAgent = "VirgilPatchUpdater/1.5.17";
+        public const string UserAgent = "VirgilPatchUpdater/1.5.18";
         public static string StateDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "VirgilPatch");
         public static bool StartAmbienceMuted;
     }
@@ -345,7 +345,14 @@ namespace VirgilPatch
         public bool Needed { get { return Sources.Count > 1 || Sources.Any(p => !p.Equals(Target, StringComparison.OrdinalIgnoreCase)); } }
         static string Stem(string name) { return System.Text.RegularExpressions.Regex.Replace(name, @"\([0-9]+\.[0-9]+\.[0-9]+(?:\.[0-9]+)?\)$", "").TrimEnd(); }
         public static string Canonical(string key) { string name = Stem(key) + "(5.0.0)"; Safety.Patch(name); return name; }
-        static Version Rank(string folder)
+        // `folder` is this patch: its name, or its name with any version in brackets.
+        internal static bool IsVariant(string key, string folder)
+        {
+            const string number = @"(?:0|[1-9][0-9]{0,8})";
+            return System.Text.RegularExpressions.Regex.IsMatch(folder, @"\A" + System.Text.RegularExpressions.Regex.Escape(Stem(key)) + @"(?:\s*\(" + number + @"\." + number + @"\." + number + @"(?:\." + number + @")?\))?\z",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        }
+        internal static Version Rank(string folder)
         {
             string version = null;
             try {
@@ -368,10 +375,8 @@ namespace VirgilPatch
             Safety.Patch(key); Safety.Patch(targetName);
             var result = new FolderMigration { Key = key, Target = Safety.Under(state.patches_dir, targetName) };
             if (Directory.Exists(state.patches_dir)) {
-                string number = @"(?:0|[1-9][0-9]{0,8})";
-                string pattern = @"\A" + System.Text.RegularExpressions.Regex.Escape(Stem(key)) + @"(?:\s*\(" + number + @"\." + number + @"\." + number + @"(?:\." + number + @")?\))?\z";
                 foreach (var dir in Directory.GetDirectories(state.patches_dir))
-                    if (System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(dir), pattern, System.Text.RegularExpressions.RegexOptions.IgnoreCase)) {
+                    if (IsVariant(key, Path.GetFileName(dir))) {
                         var safe = Safety.Under(state.patches_dir, Path.GetFileName(dir)); Safety.NoLinks(safe); result.Sources.Add(safe);
                     }
             }
@@ -831,7 +836,7 @@ namespace VirgilPatch
                 throw new InvalidDataException("Choose at least one published patch folder.");
             // Patch Manager: patches parked in PatchesOFF are never updated (that would download them again into Patches).
             // Turned back on, they are in Patches again and this scan compares and updates them like any other patch.
-            var parkedNow = chosen.Where(n => PatchParking.IsParked(state.patches_dir, n)).ToList();
+            var parkedNow = chosen.Where(n => PatchParking.IsParked(state.patches_dir, n, catalog.InstallFolders.ContainsKey(n))).ToList();
             foreach (var parked in parkedNow)
             { chosen.Remove(parked); Log("Skipped " + parked + ": parked in PatchesOFF. Turn it on in Patch Manager to update it."); }
             if (parkedNow.Count != 0 && chosen.Count == 0) throw new InvalidDataException("Every chosen patch is parked in PatchesOFF. Turn one on in Patch Manager first.");
@@ -1487,7 +1492,7 @@ namespace VirgilPatch
             ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072;     // TLS 1.2
             ServicePointManager.CheckCertificateRevocationList = true;
             ServicePointManager.DefaultConnectionLimit = 8;
-            if (args.Length > 0 && args[0] == VoiceSetup.Switch) return VoiceSetup.RunHelper(args);   // administrator step of Voice Manager
+            if (args.Length > 0 && (args[0] == VoiceSetup.Switch || args[0] == VoiceSteady.Switch)) return VoiceSetup.RunHelper(args);   // administrator step of Voice Manager
             if (args.Length == 2 && args[0] == "--apply-self-update") return SelfUpdate.RunHelper(args[1]);
             ISource src = new GitHubSource();
             string patches = null, logFile = null, confirmationDirectory = null;

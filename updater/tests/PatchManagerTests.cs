@@ -34,7 +34,7 @@ namespace VirgilPatch
                 .Select(f => f.Substring(dir.Length) + ":" + File.ReadAllText(f)));
         }
 
-        static int Main(string[] args)
+        [STAThread] static int Main(string[] args)
         {
             string scratch = args[0];
             if (Directory.Exists(scratch) && Directory.EnumerateFileSystemEntries(scratch).Any()) { Console.WriteLine("Scratch must be empty."); return 2; }
@@ -109,6 +109,30 @@ namespace VirgilPatch
             }
             else Console.WriteLine("SKIP junction test (mklink unavailable)");
 
+            // Moved into PatchesOFF by hand, under the versioned name Update gives folders
+            string hand = Fake(Path.Combine(scratch, "hand"), "azeroth(5.0.0)", "Chronicles-Classic(5.0.0)", "Classic-Extra"), handOff = Path.Combine(Path.GetDirectoryName(hand), "PatchesOFF");
+            Check(PatchParking.ParkedFolder(hand, "Chronicles-Classic", true) == null, "A live patch is not offline");
+            Directory.CreateDirectory(handOff); Directory.Move(Path.Combine(hand, "Chronicles-Classic(5.0.0)"), Path.Combine(handOff, "Chronicles-Classic(5.0.0)"));
+            Check(PatchParking.ParkedFolder(hand, "Chronicles-Classic", true) == "Chronicles-Classic(5.0.0)", "A patch moved offline by hand is found under its versioned name");
+            Check(PatchParking.ParkedFolder(hand, "!Chronicles-Classic(3.0.0)", true) == null && PatchParking.ParkedFolder(hand, "Classic", true) == null && !PatchParking.IsParked(hand, "Chronicles-Classic"), "Only the same patch counts, and only for published versioned patches");
+            Directory.CreateDirectory(Path.Combine(handOff, "Chronicles-Classic(3.1.0)"));
+            Check(PatchParking.ParkedFolder(hand, "Chronicles-Classic(3.0.0)", true) == "Chronicles-Classic(5.0.0)", "Of two offline copies the newest is meant");
+            Directory.CreateDirectory(Path.Combine(hand, "Chronicles-Classic(4.0.0)")); Check(PatchParking.ParkedFolder(hand, "Chronicles-Classic", true) == null, "Any live copy means it is live");
+            Directory.Delete(Path.Combine(hand, "Chronicles-Classic(4.0.0)")); Directory.Delete(Path.Combine(handOff, "Chronicles-Classic(3.1.0)"));
+            var gone = new List<string>(); var on = PatchParking.Resolve(new[] { "azeroth", "Chronicles-Classic(3.0.0)", "Nope" }, PatchParking.List(hand), gone);
+            Check(on.SetEquals(new[] { "azeroth(5.0.0)", "Chronicles-Classic(5.0.0)" }) && gone.SequenceEqual(new[] { "Nope" }), "A loadout still knows patches that an update renamed");
+            System.Threading.SynchronizationContext.SetSynchronizationContext(null);
+            using (var w = new PatchManagerWindow(hand) { StartPosition = System.Windows.Forms.FormStartPosition.Manual, Location = new System.Drawing.Point(-4000, -4000) })
+            {
+                w.Show(); System.Windows.Forms.Application.DoEvents(); var box = w.Controls.OfType<System.Windows.Forms.CheckedListBox>().Single();
+                Func<string> shown = () => string.Join("|", box.Items.Cast<object>().Select((o, i) => o + (box.GetItemChecked(i) ? "[x]" : "[ ]")));
+                Check(shown() == "azeroth(5.0.0)   -  LIVE[x]|Chronicles-Classic(5.0.0)   -  OFFLINE[ ]|Classic-Extra   -  LIVE[x]", "Patch Manager shows LIVE and OFFLINE"); 
+                box.SetItemChecked(2, false); Directory.Move(Path.Combine(hand, "azeroth(5.0.0)"), Path.Combine(handOff, "azeroth(5.0.0)"));
+                var clock = System.Diagnostics.Stopwatch.StartNew(); while (!shown().StartsWith("azeroth(5.0.0)   -  OFFLINE") && clock.Elapsed.TotalSeconds < 10) { System.Windows.Forms.Application.DoEvents(); Thread.Sleep(20); }
+                Check(shown() == "azeroth(5.0.0)   -  OFFLINE[ ]|Chronicles-Classic(5.0.0)   -  OFFLINE[ ]|Classic-Extra   -  LIVE[ ]", "A folder moved by hand is noticed by itself, and unapplied ticks are kept");
+            }
+
+            File.Delete(PatchManagerSettings.FilePath);   // the window above saved its first loadout
             // Loadouts
             var s = PatchManagerSettings.Load();
             Check(s.Loadouts.Count == 0, "No loadouts before first save");

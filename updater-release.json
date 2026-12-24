@@ -1,8 +1,8 @@
 {
     "format":  1,
-    "version":  "1.5.17.0",
+    "version":  "1.5.18.0",
     "file":  "updater/VirgilUpdater.exe",
-    "size":  15720448,
-    "sha256":  "d49baca6d1fb16b5a192782611709b85619657995233ac7bb57d30b66b81b779",
-    "signature":  "WDgK/BwkZu+8I/nrfbOrI5mlGSJk+ciV5IBIJi2fH9A+KwNSDUGYo/ti4lL338qkBd2Hk5KfR1nw7Lnx9frLkbrtrtlSpM5LyOhG4sF+pQruak6l+Ixd3fQwPhxdeX2vFllkrUVY4Ffe3E3VDGiTVJCdm7Pu2VPVmvNIHYr3IZu+Zo3ANQ+eH30YWQasT/e2pbS56DwQzmNJNY1/0AWqNktCLMvu/3KUb9ChHERVlaPQYs2Jj/FVAArijRY2hZBLRivj4LKyGeXaOfahPPE8ZFeIsbqqdy3mR51sK9kQibz1mMn4q36F/1Ne2x3h1RhVPX+2OH6XRHUYjjtRerT7VzXhKFT7xBzffrslPTuxC2tA/9X4FoZ6mAPVw9HpKwJtG4ozslDCB5wqeQs0Y6qP06aBV5JjEAab+S9coJ3NectWWBglxOo6RquUt00TMYHtH+ypgbCcnv250qIkRdCf+IFqquqDiYKtvHfs+OuelRaeRgMdlYzo6JEuersqJJHK0voM2pPtKCBGQNu0vdecG28Ga/805/T9eSbQTDJiw1McOMUl9E1yXAtLkCRpYdmLmqIWsvKduBfwKzs0kh9Tay9egUulmiz6sxIFY4pZIzblx6zBqaw6HEKTo6IGmtV1bjaKQofs8BWOf35Yx/k3zrjwoDN3KJF9WeTUMd3kOpM="
+    "size":  15745024,
+    "sha256":  "ddc980cdae7f308fc0edbaef795124fc661f54074c1136456097f77856c0cb4f",
+    "signature":  "BYRz2ilZvb0mnqkKEpDDzgwAx2gq3F+bmYx21oh6GckTDt/0YhAy5eoeZ+BoxWWvXGmBemQGX+YRgnQwMlvdcM5gnO7v3IerAFTLINKgJDcLL90l6ghNXe6qZPdDQVUmM9mCAbWW3d3KbLE8CD60PehQeCZJ0Mqekm++XJZUe+vU2hKfNK0bxGK+8d+BGADuBMcDjtMkIM0MFxuBlvU/DtlEzb/maUHFbE/YzoD1F+pUZeBUgAvKimnmrZHu6AR9jmP1JTwD5eAmCzfoH3VmYVkVfBqnutCEZLhRV+nmg9A3FBNhCCz/HEo+qCUVhKrxgrJ8Dmym6dikpLxl0qLfLYt2lJ31sQv4tN4cNFR7klsr6IJT1Ph2V9pQ3kpZJTzgR3s991Psru9jfr3NvYykjPqyfuesgx0blX01WFXb2iPhcEw2FWQeViqA6tfGLpmoCqHcQXtKdyrgDDPimAIsb+DUPwG/8/NXQuvUSnDlnn6d9yY2GsTL3/VLOYFEI59WVePMapP2mUplNCVphcEWCPY4BXgkeUkgTqUFavJZSLbPQ+F8hqSpJ8zgwKHpXDIeTNZAh2m+iZ+LZzhle7wZo8EOL7L9cpHA6NDS3qLuaHLkN7GEzh/1mWezr5fGzexR6uuAmwAH9bhBVUW+VYdzrypFtR+GXNEjiFTE3GDvBrE="
 }

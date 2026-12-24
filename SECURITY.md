@@ -71,6 +71,9 @@ patches, and a patch can still never contain or start a program.
   files cannot be swapped before or while the setup runs.
 * The voice folder is created with write access for Administrators and SYSTEM only. A folder prepared by anyone else is
   refused. Afterwards the registered engine must be the pinned file in that folder.
+* A second administrator step (1.5.18) changes one number, noise_w, in the voices' voice.json files for a steadier pace. It
+  takes the Patches folder only, repeats the installation checks, and works only in the protected voice folder of that
+  installation.
 
 Limits: the setup is not Authenticode-signed, registers a speech engine for the whole PC and adds its author's self-made
 certificate to the trusted roots; uninstalling removes it. Normal programs cannot change the locked voice folder, but a

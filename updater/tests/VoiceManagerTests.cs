@@ -228,6 +228,30 @@ namespace VirgilPatch
             VoiceJob.ElevateOverride = (l, p) => (int)VoiceResult.SetupFailed; percent = -1; Refuses(() => job(true, CancellationToken.None), "install.log", "A setup error is explained");
             foreach (VoiceResult r in Enum.GetValues(typeof(VoiceResult))) if (r != VoiceResult.Ok && r != VoiceResult.Failed) Check(!VoiceSetup.Explain((int)r).Contains("unexpectedly"), "Explains " + r);
 
+            // ---- steadier pace and updates for players who have the voices
+            VoiceJob.ElevateOverride = null; location = engine = null;
+            var st = VoiceLayout.Resolve(Fake(Path.Combine(scratch, "steady"))); const string json = "{\r\n  \"name\": \"x\",\r\n  \"inference\": {\r\n    \"noise_scale\": 0.6,\r\n    \"noise_w\": 0.65\r\n  }\r\n}";
+            Func<string, string> vj = m => Path.Combine(st.Voices, "voices", m, "voice.json"); var names = VoicePins.Models.Select(m => m.Split('|')[0]).ToArray();
+            foreach (var m in names) { Directory.CreateDirectory(Path.GetDirectoryName(vj(m))); File.WriteAllText(vj(m), json); }
+            string strange = Path.Combine(st.Voices, "voices", "someone_else"); Directory.CreateDirectory(strange); File.WriteAllText(Path.Combine(strange, "voice.json"), json);
+            Check(!VoiceSteady.Needed(st), "No pace change offered without registered voices");
+            location = st.Voices; engine = Path.Combine(st.Voices, "spoken_voice.dll"); File.WriteAllText(engine, "x"); Check(VoiceSteady.Needed(st), "Voices with the uneven pace are noticed");
+            VoiceSetup.AdminOverride = () => false; Check(VoiceSetup.RunHelper(new[] { VoiceSteady.Switch, st.Patches }) == (int)VoiceResult.NotAdministrator, "The pace step needs administrator rights"); VoiceSetup.AdminOverride = () => true;
+            Check(VoiceSteady.Run("C:\\Windows") == VoiceResult.BadFolder && VoiceSteady.Run(d1.Patches) == VoiceResult.AlreadyElsewhere, "and only touches this Epsilon's own voices");
+            running = true; Check(VoiceSteady.Run(st.Patches) == VoiceResult.GameRunning, "and waits for WoW to close"); running = false;
+            VoiceSetup.SkipLocks = false; Check(VoiceSteady.Run(st.Patches) == VoiceResult.UnsafeVoiceFolder && File.ReadAllText(vj(names[0])) == json, "and refuses a voice folder that is not protected"); VoiceSetup.SkipLocks = true;
+            using (File.Open(vj(names[5]), FileMode.Open, FileAccess.Read, FileShare.Read)) Check(VoiceSteady.Run(st.Patches) == VoiceResult.SteadyFailed && VoiceSteady.Needed(st), "A file in use is reported, to try again");
+            int asksteady = 0; VoiceJob.SteadyOverride = l => { asksteady++; return VoiceSetup.RunHelper(new[] { VoiceSteady.Switch, l.Patches }); };
+            string said = VoiceJob.Run(st.Patches, true, p => { }, (n, t) => { }, CancellationToken.None);
+            Check(asksteady == 1 && said.Contains("steadier pace") && names.All(m => File.ReadAllText(vj(m)) == json.Replace("0.65", "0.1")) && !VoiceSteady.Needed(st), "Yes makes all " + names.Length + " voices steadier and changes only that number");
+            Check(File.ReadAllText(Path.Combine(strange, "voice.json")) == json && Directory.GetFiles(st.Voices, "*.new", SearchOption.AllDirectories).Length == 0, "Other files are left alone, nothing left behind");
+            said = VoiceJob.Run(st.Patches, true, p => { }, (n, t) => { }, CancellationToken.None); Check(asksteady == 1 && !said.Contains("steadier"), "Done once, it is not asked again");
+            foreach (var odd in new[] { "{}", "{\"noise_w\": \"x\"}", "{\"noise_w\": 0.05}", "{\"noise_w\": 0.65, \"noise_w\": 0.65}", new string(' ', 70000) + json }) { File.WriteAllText(vj(names[0]), odd); VoiceSteady.Apply(st); Check(File.ReadAllText(vj(names[0])) == odd, "Left as it is: " + odd.Trim().Substring(0, Math.Min(30, odd.Trim().Length)).Replace("\r\n", " ")); }
+            File.WriteAllText(vj(names[0]), json); VoiceJob.SteadyOverride = l => { throw new IOException("Windows' permission prompt was answered with No."); };
+            said = VoiceJob.Run(st.Patches, true, p => { }, (n, t) => { }, CancellationToken.None); Check(said.Contains("addon is installed") && said.Contains("answered with No"), "No at Windows' prompt still leaves the addon updated, and says so");
+            string stoc = Path.Combine(st.Addon, "SpokenPlayers.toc"); Check(!VoiceAddon.Outdated(st), "The shipped addon is not outdated"); File.WriteAllText(stoc, File.ReadAllText(stoc).Replace(VoicePins.AddonVersion, "0.24.1-epsilon8")); Check(VoiceAddon.Outdated(st), "epsilon8 is outdated");
+            VoiceJob.SteadyOverride = null; location = engine = null;
+
             // ---- window
             Application.EnableVisualStyles(); WindowsFormsSynchronizationContext.AutoInstall = false; SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
             var w = VoiceLayout.Resolve(Fake(Path.Combine(scratch, "gui"))); string site = null, asks = null; bool answer = true;
@@ -243,7 +267,15 @@ namespace VirgilPatch
                 VoiceJob.ElevateOverride = (l, p) => { p(.4); Thread.Sleep(400); Directory.CreateDirectory(l.Voices); location = l.Voices; engine = Path.Combine(l.Voices, "spoken_voice.dll"); File.WriteAllText(engine, "x"); VoiceSetup.RemoveDownload(l); return 0; };
                 f.Yes.PerformClick(); pump(() => f.PercentText != "0%" && f.PercentText != ""); Check(f.Working && f.No.Text == "Cancel" && !f.Yes.Enabled, "While working: percentage and Cancel");
                 pump(() => f.StatusText.StartsWith("Installing the voices")); Application.DoEvents(); Check(!f.No.Enabled, "Cancel is off while the setup itself runs"); shot(f, "working"); f.Close(); Check(f.Visible, "and the window cannot be closed then");
-                pump(() => !f.Working); shot(f, "done"); Check(f.PercentText == "100%" && f.StatusText.Contains("All race voices are installed") && fits(f), "Finishes at 100%");
+                pump(() => !f.Working); shot(f, "done"); Check(f.PercentText == "100%" && f.Controls.OfType<Label>().Any(l => l.Text.Contains("All race voices are installed")) && fits(f), "Finishes at 100%");
+            }
+            string oldToc = Path.Combine(w.Addon, "SpokenPlayers.toc"), current = File.ReadAllText(oldToc); File.WriteAllText(oldToc, current.Replace(VoicePins.AddonVersion, "0.24.1-epsilon8"));
+            string uneven = Path.Combine(w.Voices, "voices", names[0], "voice.json"); Directory.CreateDirectory(Path.GetDirectoryName(uneven)); File.WriteAllText(uneven, json);
+            using (var f = show())
+            {
+                Check(f.Yes.Enabled && fits(f) && f.Controls.OfType<Label>().Any(l => l.Text == "Update character voices?"), "An older version is offered as an update"); shot(f, "update");
+                VoiceJob.SteadyOverride = l => VoiceSetup.RunHelper(new[] { VoiceSteady.Switch, l.Patches }); f.Yes.PerformClick(); pump(() => !f.Working); Application.DoEvents();
+                Check(f.Controls.OfType<Label>().Any(l => l.Text.Contains("They now speak at a steadier pace")) && fits(f) && VoiceAddon.State(w) == AddonState.Current && !VoiceSteady.Needed(w), "and Yes brings both up to date"); shot(f, "updated"); VoiceJob.SteadyOverride = null;
             }
             using (var f = show()) { Check(!f.Yes.Enabled && f.No.Text == "Close", "Already installed is shown as such"); shot(f, "installed"); }
             location = engine = null; w = VoiceLayout.Resolve(Fake(Path.Combine(scratch, "gui2")));
