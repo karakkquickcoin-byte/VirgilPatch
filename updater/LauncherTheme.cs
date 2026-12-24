@@ -350,6 +350,9 @@ namespace VirgilPatch
             patchManagerBtn.SetBounds(752, 446, 200, 40);
             patchManagerBtn.Click += delegate { OpenPatchManager(); };
             Controls.Add(patchManagerBtn);
+            voiceManagerBtn.SetBounds(752, 398, 200, 40);
+            voiceManagerBtn.Click += delegate { OpenVoiceManager(); };
+            Controls.Add(voiceManagerBtn);
             Controls.Add(phasePlaque);
             Controls.Add(linksBtn);
             AcceptButton = updateBtn;

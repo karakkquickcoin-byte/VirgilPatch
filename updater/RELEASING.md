@@ -82,3 +82,16 @@ The main page adds MANUAL INSTALL > "Download entire patch": after the normal we
 ## 1.5.16 Patch Manager
 
 Main page > Patch Manager. Two typed YES consents per opening. Moves whole patch folders between _retail_\Patches and its sibling _retail_\PatchesOFF with one same-volume Directory.Move each (never split), and creates only PatchesOFF. Layout validated (folder named Patches inside _retail_ with Wow.exe beside it), links/junctions refused and skipped, same-drive check, never merges or overwrites (a name present in both folders is a conflict left alone), refuses while Wow or Epsilon runs (rechecked before every folder). Stop now is honoured between folders. A journal (PatchesOFF\virgil-patch-manager-journal.json) lets an interrupted run be finished on next open. Loadouts are stored in %APPDATA%\VirgilPatch\patch-manager.json (StrictJson, validated names). Update skips parked patches in Updater.Check (all paths, including update all) and in the selection dialog; once turned on they are scanned and updated normally. Tests: PatchManagerTests and PatchManagerUpdateTests (compile the latter with RepairTests.cs). Compile PatchManager.cs and PatchManagerWindow.cs in all test/release builds.
+
+## 1.5.17 Voice Manager
+
+Main page > Voice Manager > Yes / No. See SECURITY.md for the rules. Compile VoicePins.cs, VoiceManager.cs and
+VoiceManagerWindow.cs, and embed assets/spoken-players-addon.zip as VirgilPatch.SpokenPlayersAddon, in all test and release
+builds. To ship another addon or voicepack version, check the files first, then run tools/pin_voices.py; it rewrites the ZIP
+and VoicePins.cs. When the author publishes a new setup at the same address, the old pin stops matching: Voice Manager then
+refuses the file and offers the website until a launcher update pins the new one.
+
+Spoken Players is listed as "All Rights Reserved". On 2026-12-24 the maintainer reported that its author, sahnetee, gave
+permission and said it is free to use; keep that message. Before publishing, test one complete install, with the Windows
+permission prompt, on a PC that does not have the voices yet. Tests: VoiceManagerTests (offline) and VoiceNetworkSmoke
+(3.5 GB download). Use /main:VirgilPatch.VoiceManagerTests.

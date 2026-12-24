@@ -27,9 +27,9 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyCompany("VirgilPatch")]
 [assembly: System.Reflection.AssemblyProduct("Chronicles of Lordaeron")]
 [assembly: System.Reflection.AssemblyCopyright("VirgilPatch contributors")]
-[assembly: System.Reflection.AssemblyVersion("1.5.16.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.5.16.0")]
-[assembly: System.Reflection.AssemblyInformationalVersion("1.5.16")]
+[assembly: System.Reflection.AssemblyVersion("1.5.17.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.5.17.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("1.5.17")]
 [assembly: System.Runtime.InteropServices.ComVisible(false)]
 
 namespace VirgilPatch
@@ -39,7 +39,7 @@ namespace VirgilPatch
         public const string Owner = "karakkquickcoin-byte";
         public const string Repo = "VirgilPatch";
         public const string Branch = "main";
-        public const string UserAgent = "VirgilPatchUpdater/1.5.16";
+        public const string UserAgent = "VirgilPatchUpdater/1.5.17";
         public static string StateDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "VirgilPatch");
         public static bool StartAmbienceMuted;
     }
@@ -1487,6 +1487,7 @@ namespace VirgilPatch
             ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072;     // TLS 1.2
             ServicePointManager.CheckCertificateRevocationList = true;
             ServicePointManager.DefaultConnectionLimit = 8;
+            if (args.Length > 0 && args[0] == VoiceSetup.Switch) return VoiceSetup.RunHelper(args);   // administrator step of Voice Manager
             if (args.Length == 2 && args[0] == "--apply-self-update") return SelfUpdate.RunHelper(args[1]);
             ISource src = new GitHubSource();
             string patches = null, logFile = null, confirmationDirectory = null;

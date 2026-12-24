@@ -53,3 +53,27 @@ The matching publisher builds the index from staged Git blobs with exact case-se
 Immutable blob-size caching accelerates repeated checks. Batched uploads use a temporary Git ref, then atomically
 promote the validated complete snapshot to main. Existing staged changes block patch publication; unrelated
 unpublished mirror directories are preserved. Keep publisher and updater source changes together.
+
+## Voice Manager (1.5.17)
+
+Voice Manager is the only feature that downloads and runs another program, and the only one that asks for administrator
+rights. It never runs by itself: the player opens it and answers Yes. The rules in the sections above are unchanged for
+patches, and a patch can still never contain or start a program.
+
+* All folders are derived from the selected installation, which must have all six Epsilon markers. No other destination can
+  be given. Every write is checked to be inside the addon, addon backup, staging, download or voice folder, with no links.
+* The addon is embedded in the launcher. The voice setup and 46 voice files are pinned by size and SHA-256 in VoicePins.cs,
+  which the RSA release signature covers. A different file is deleted and never run, even if it comes from the author.
+* Downloads start only at spokenplayers.sahnet.ee and huggingface.co over HTTPS. Only huggingface.co may redirect, and only
+  to itself or *.hf.co.
+* The administrator step takes one argument, the Patches folder. It validates the installation again, locks the download
+  folder, refuses unexpected files (such as a planted DLL), and hashes every file through handles that stay open so the
+  files cannot be swapped before or while the setup runs.
+* The voice folder is created with write access for Administrators and SYSTEM only. A folder prepared by anyone else is
+  refused. Afterwards the registered engine must be the pinned file in that folder.
+
+Limits: the setup is not Authenticode-signed, registers a speech engine for the whole PC and adds its author's self-made
+certificate to the trusted roots; uninstalling removes it. Normal programs cannot change the locked voice folder, but a
+program running as the player can usually rename the folder that contains Epsilon and put another one in its place, because
+Epsilon itself is writable. Program Files would be stricter. A PC that already runs malware is outside this boundary.
+The launcher itself is not Authenticode-signed, so Windows shows an unknown publisher.

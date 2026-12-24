@@ -99,7 +99,7 @@ neither should be dismissed solely because a program is open source or unsigned.
 * Rechecks old files before deleting them and retains files you have edited yourself.
 * Remembers your selected folder in `%APPDATA%\VirgilPatch\state.json`.
 
-The updater requests normal user permissions. It does not run downloaded assets or install another program.
+The updater requests normal user permissions. It does not run downloaded assets. The one exception is **Voice Manager** (1.5.17): if you answer Yes, it installs the Spoken Players addon and runs the voice setup of its author, after checking its fingerprint and with one Windows permission prompt.
 Game-asset integrity checks trust this repository and GitHub's HTTPS delivery. Game assets are not individually
 release-signed, and these checks do not guarantee how the game parses asset files. See [SECURITY.md](SECURITY.md).
 
