@@ -64,7 +64,8 @@ patches, and a patch can still never contain or start a program.
   be given. Every write is checked to be inside the addon, addon backup, staging, download or voice folder, with no links.
 * The addon is embedded in the launcher. The voice setup and 46 voice files are pinned by size and SHA-256 in VoicePins.cs,
   which the RSA release signature covers. A different file is deleted and never run, even if it comes from the author.
-* Downloads start only at spokenplayers.sahnet.ee and huggingface.co over HTTPS. Only huggingface.co may redirect, and only
+* Downloads start only at huggingface.co and, for the setup, at one fixed commit of this repository (branch and tag
+  voice-setup-1, since 1.5.19), over HTTPS. The author's site is only opened in the browser. Only huggingface.co may redirect, and only
   to itself or *.hf.co.
 * The administrator step takes one argument, the Patches folder. It validates the installation again, locks the download
   folder, refuses unexpected files (such as a planted DLL), and hashes every file through handles that stay open so the

@@ -7,6 +7,7 @@
     [switch]$RequireAuthenticode
 )
 $ErrorActionPreference='Stop'
+Add-Type -AssemblyName System.Security,System.IO.Compression,System.IO.Compression.FileSystem   # needed by a fresh PowerShell
 
 # Publisher signing is separate from the RSA signature trusted by the self-updater.
 # Validate all prerequisites BEFORE compiling or changing the previous release executable.

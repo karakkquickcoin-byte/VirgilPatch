@@ -131,17 +131,22 @@ namespace VirgilPatch
             var all = VoiceFile.All();
             Check(all.Count == 47 && all.All(f => f.Sha256.Length == 64 && f.Bytes > 0 && VoiceDownload.MayStart(new Uri(f.Url))), "46 voices and the setup, all pinned, all from the two allowed sites");
             Check(all.Skip(1).All(f => f.Url.Contains("/resolve/" + VoicePins.Revision + "/")), "Voice addresses are fixed to one revision");
+            Check(all[0].Url == "https://raw.githubusercontent.com/karakkquickcoin-byte/VirgilPatch/" + VoiceFile.SetupCommit + "/" + VoiceFile.SetupName && VoiceFile.SetupCommit.Length == 40 && VoiceFile.SetupCommit.All(c => "0123456789abcdef".IndexOf(c) >= 0), "The setup comes from one fixed commit of our own repository");
+            Check(!all.Any(f => f.Url.Contains("sahnet.ee")), "Nothing is downloaded from an address whose file can be replaced");
+            foreach (var bad in new[] { "https://spokenplayers.sahnet.ee/download/" + VoiceFile.SetupName, "https://raw.githubusercontent.com/karakkquickcoin-byte/VirgilPatch/main/" + VoiceFile.SetupName,
+                "https://raw.githubusercontent.com/another/VirgilPatch/" + VoiceFile.SetupCommit + "/a", VoiceFile.SetupFolder + "../main/a", VoiceFile.SetupFolder.Replace(".com/", ".com:444/") + "a", VoiceFile.SetupFolder.Replace("https", "http") + "a" })
+                Check(!VoiceDownload.MayStart(new Uri(bad)), "Refuses to download from " + bad);
             foreach (var bad in new[] { "http://huggingface.co/a", "https://huggingface.co.evil.com/a", "https://evil.com/a", "https://huggingface.co:8443/a", "https://u:p@huggingface.co/a", "https://xhuggingface.co/a", "file:///C:/a", "ftp://huggingface.co/a" })
                 Check(!VoiceDownload.MayStart(new Uri(bad)), "Refuses to download from " + bad);
             var hf = new Uri("https://huggingface.co/x");
             Check(VoiceDownload.MayRedirect(hf, new Uri("https://us.aws.cdn.hf.co/y?z")), "Hugging Face may send us to its own servers");
             foreach (var bad in new[] { "http://cdn.hf.co/a", "https://evilhf.co/a", "https://hf.co.evil.com/a", "https://cdn.hf.co:444/a", "https://evil.com/a", "file:///C:/a" })
                 Check(!VoiceDownload.MayRedirect(hf, new Uri(bad)), "Refuses a redirect to " + bad);
-            Check(!VoiceDownload.MayRedirect(new Uri("https://spokenplayers.sahnet.ee/a"), hf), "The author's site may not redirect");
+            Check(!VoiceDownload.MayRedirect(new Uri(VoiceFile.SetupFolder + "a"), hf), "The setup address may not redirect");
 
             // ---- downloads
             const string B = "https://huggingface.co/t/";
-            small = new List<VoiceFile> { Item(VoiceFile.SetupName, "https://spokenplayers.sahnet.ee/s", 1, 5000), Item("voices/orc-1.onnx", B + "orc", 2, 400000), Item("voices/troll-2.onnx", B + "troll", 3, 300000) };
+            small = new List<VoiceFile> { Item(VoiceFile.SetupName, VoiceFile.SetupFolder + "s", 1, 5000), Item("voices/orc-1.onnx", B + "orc", 2, 400000), Item("voices/troll-2.onnx", B + "troll", 3, 300000) };
             VoiceFile.AllOverride = () => small; VoiceDownload.OpenOverride = Serve;
             var d1 = VoiceLayout.Resolve(Fake(Path.Combine(scratch, "d1")));
             cutAfter = 0; long last = 0; bool backwards = false;
@@ -159,6 +164,10 @@ namespace VirgilPatch
             Check(part > 0 && asked[0] == B + "orc@" + part && VoiceSetup.Unexpected(d3) == null, "After cancel it continues from the same byte");
             var d4 = VoiceLayout.Resolve(Fake(Path.Combine(scratch, "d4"))); cutAfter = 3000; ignoreRange = true; Fetch(d4); ignoreRange = false;
             Check(VoiceSetup.Unexpected(d4) == null, "A server that cannot continue starts the file again");
+            var d6 = VoiceLayout.Resolve(Fake(Path.Combine(scratch, "d6"))); int delay = VoiceDownload.RetryDelay; VoiceDownload.RetryDelay = 1;
+            Directory.CreateDirectory(d6.DownloadVoices); File.WriteAllBytes(Path.Combine(d6.Download, VoiceFile.SetupName + ".part"), new byte[1234]); asked.Clear();
+            Fetch(d6); Check(asked[0].EndsWith("@1234") && asked[1].EndsWith("s@0") && VoiceSetup.Unexpected(d6) == null, "A damaged or outdated part file is replaced by itself");
+            VoiceDownload.RetryDelay = delay;
             var good = server[B + "troll"]; server[B + "troll"] = good.Select(v => (byte)(v ^ 1)).ToArray();
             var d5 = VoiceLayout.Resolve(Fake(Path.Combine(scratch, "d5"))); Refuses(() => Fetch(d5), "not the one this launcher checked", "A swapped voice file is thrown away");
             Check(!File.Exists(Path.Combine(d5.DownloadVoices, "troll-2.onnx")), "and never gets its final name");

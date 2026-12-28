@@ -222,10 +222,14 @@ namespace VirgilPatch
         public string Name, Url, Sha256; public long Bytes;
         internal const string SetupName = "SpokenPlayersVoicepack-Setup.exe";
         internal const string Site = "https://spokenplayers.sahnet.ee";
+        // The author's site serves only the newest setup, so a new release there used to break this download. The checked
+        // setup is therefore kept in our own repository and fetched by commit: that address can never serve another file.
+        internal const string SetupCommit = "d295fb425c6a4377c781c5753f9e21cdb6ea838e";   // branch and tag voice-setup-1
+        internal const string SetupFolder = "https://raw.githubusercontent.com/" + Config.Owner + "/" + Config.Repo + "/" + SetupCommit + "/";
 
         internal static List<VoiceFile> All()
         {
-            var list = new List<VoiceFile> { new VoiceFile { Name = SetupName, Url = Site + "/download/" + SetupName, Sha256 = VoicePins.Setup, Bytes = VoicePins.SetupBytes } };
+            var list = new List<VoiceFile> { new VoiceFile { Name = SetupName, Url = SetupFolder + SetupName, Sha256 = VoicePins.Setup, Bytes = VoicePins.SetupBytes } };
             foreach (var p in VoicePins.Models.Select(m => m.Split('|')))
                 list.Add(new VoiceFile { Name = "voices/" + p[0] + "-" + p[1].Substring(0, 12) + ".onnx", Sha256 = p[1], Bytes = long.Parse(p[2]),
                     Url = "https://huggingface.co/sahnetee/spoken-players/resolve/" + VoicePins.Revision + "/" + p[0] + "/model.onnx" });
@@ -246,7 +250,7 @@ namespace VirgilPatch
         internal static Func<Uri, long, VoiceResponse> OpenOverride;   // tests
 
         static bool Plain(Uri u) { return u != null && u.IsAbsoluteUri && u.Scheme == "https" && u.IsDefaultPort && u.UserInfo.Length == 0; }
-        internal static bool MayStart(Uri u) { return Plain(u) && (u.Host == "spokenplayers.sahnet.ee" || u.Host == "huggingface.co"); }
+        internal static bool MayStart(Uri u) { return Plain(u) && (u.Host == "huggingface.co" || u.AbsoluteUri.StartsWith(VoiceFile.SetupFolder, StringComparison.Ordinal)); }
         internal static bool MayRedirect(Uri from, Uri to)
         {
             return Plain(from) && Plain(to) && (from.Host == "huggingface.co" || from.Host.EndsWith(".hf.co", StringComparison.Ordinal)) &&
@@ -337,32 +341,37 @@ namespace VirgilPatch
             using (var f = new FileStream(part, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
             {
                 if (f.Length > file.Bytes) f.SetLength(0);
+                bool resumed = f.Length > 0;   // the old part may be the damaged one, so a bad result gets one fresh start
                 if (f.Length < file.Bytes)
                     using (var r = Open(file.Url, f.Length))
                     {
                         if (r.Status == 416) { f.SetLength(0); f.Flush(true); throw new IOException("The server could not continue this download."); }
-                        if (r.Status == 200 || r.From != f.Length) { if (r.Status == 206) { f.SetLength(0); throw new IOException("Unexpected download position."); } f.SetLength(0); }
+                        if (r.Status == 200 || r.From != f.Length) { if (r.Status == 206) { f.SetLength(0); throw new IOException("Unexpected download position."); } f.SetLength(0); resumed = false; }
                         f.Position = f.Length; at(f.Length);
                         var buffer = new byte[1 << 17]; int n;
                         while ((n = r.Body.Read(buffer, 0, buffer.Length)) > 0)
                         {
                             cancel.ThrowIfCancellationRequested();
-                            if (f.Length + n > file.Bytes) { f.SetLength(0); throw new InvalidDataException(Changed(file)); }
+                            if (f.Length + n > file.Bytes) { f.SetLength(0); throw Mismatch(file, resumed); }
                             f.Write(buffer, 0, n); at(f.Length);
                         }
                     }
                 if (f.Length < file.Bytes) throw new IOException("The connection closed early.");
                 f.Position = 0;
-                if (VoiceHash.Of(f, cancel) != file.Sha256) { f.SetLength(0); throw new InvalidDataException(Changed(file)); }
+                if (VoiceHash.Of(f, cancel) != file.Sha256) { f.SetLength(0); throw Mismatch(file, resumed); }
                 f.Flush(true);
             }
             File.Move(part, path);
         }
 
+        // An IOException is tried again from the first byte; an InvalidDataException stops at once.
+        static Exception Mismatch(VoiceFile file, bool resumed)
+        { return resumed ? new IOException(Changed(file)) : (Exception)new InvalidDataException(Changed(file)); }
+
         static string Changed(VoiceFile file)
         {
             return "The downloaded file " + Path.GetFileName(file.Name) + " is not the one this launcher checked, so it was thrown away and nothing was run. " +
-                "The author may have published a newer version; a launcher update is needed to accept it.";
+                "Press Try again to download it anew. If this keeps happening, an antivirus, proxy or network filter may be changing the download.";
         }
     }
 

@@ -88,8 +88,8 @@ Main page > Patch Manager. Two typed YES consents per opening. Moves whole patch
 Main page > Voice Manager > Yes / No. See SECURITY.md for the rules. Compile VoicePins.cs, VoiceManager.cs and
 VoiceManagerWindow.cs, and embed assets/spoken-players-addon.zip as VirgilPatch.SpokenPlayersAddon, in all test and release
 builds. To ship another addon or voicepack version, check the files first, then run tools/pin_voices.py; it rewrites the ZIP
-and VoicePins.cs. When the author publishes a new setup at the same address, the old pin stops matching: Voice Manager then
-refuses the file and offers the website until a launcher update pins the new one.
+and VoicePins.cs. Up to 1.5.18 the setup came from the author's site, which
+replaces the file at the same address, so an author release on 2026-12-25 broke new voice installs. See 1.5.19.
 
 Spoken Players is listed as "All Rights Reserved". On 2026-12-24 the maintainer reported that its author, sahnetee, gave
 permission and said it is free to use; keep that message. Before publishing, test one complete install, with the Windows
@@ -104,3 +104,11 @@ folder and nothing else. It only touches the protected SpokenPlayers-Voices fold
 The main button reads "Voice Manager: update" when the addon is older or the pace is still uneven. PatchParking.ParkedFolder
 matches versioned folder names (FolderMigration.IsVariant) for published patches, so folders moved by hand are not downloaded
 again. Ticking an OFFLINE row in the Update list asks, then does one PatchParking.Move.
+
+## 1.5.19 Voice setup from our own repository
+
+The checked, unmodified voice setup (GPL-3.0) is on the orphan branch voice-setup, tag voice-setup-1, with its licence and
+source. VoiceFile.SetupCommit names that commit. Never delete that branch or tag: released launchers download from it.
+To ship a newer setup: check it, commit it on voice-setup with a new tag, change SetupCommit, run tools/pin_voices.py, and
+test a real install. The 46 voices still come from the author's Hugging Face repository at a fixed revision; they would only
+disappear if the author deleted it. A damaged .part file is now downloaded again by itself.
